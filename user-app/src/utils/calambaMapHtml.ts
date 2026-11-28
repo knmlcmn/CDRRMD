@@ -12,7 +12,6 @@ export type MonitoringLayerVisibility = {
   weatherOverlay: boolean;
 };
 
-const MIN_ACTIVE_RAIN_MM_PER_HOUR = 0.1;
 export function buildCalambaMapHtml(
   areas: EvacuationAreaItem[],
   responderLocation: Coordinate | null,
@@ -119,37 +118,6 @@ export function buildCalambaMapHtml(
       .flood-info table { border-collapse: collapse; width: 100%; }
       .flood-info td { border: 1px solid #cbd5e1; padding: 4px 6px; }
       .flood-info td:first-child { background: #f8fafc; font-weight: 700; width: 42%; }
-      .city-alert-banner {
-        background: rgba(185, 28, 28, 0.92);
-        border: 1px solid #7f1d1d;
-        border-radius: 10px;
-        box-shadow: 0 4px 14px rgba(127, 29, 29, 0.35);
-        color: #fff;
-        font: 700 12px/1.3 Arial, sans-serif;
-        margin: 8px auto 0;
-        max-width: min(88vw, 520px);
-        padding: 8px 10px;
-        text-align: center;
-      }
-      .city-alert-banner-wrap {
-        position: relative;
-      }
-      .city-alert-close {
-        align-items: center;
-        background: rgba(17, 24, 39, 0.9);
-        border: 1px solid rgba(255, 255, 255, 0.38);
-        border-radius: 6px;
-        color: #fff;
-        cursor: pointer;
-        display: inline-flex;
-        font: 700 12px/1 Arial, sans-serif;
-        height: 24px;
-        justify-content: center;
-        position: absolute;
-        right: 4px;
-        top: -10px;
-        width: 24px;
-      }
       .weather-popup {
         font: 12px/1.3 Arial, sans-serif;
         max-width: min(90vw, 272px);
@@ -202,7 +170,6 @@ export function buildCalambaMapHtml(
         body.host-mobile-map .legend-section-label { font-size: 8px; gap: 3px; margin-top: 4px; padding-top: 3px; }
         body.host-mobile-map .map-legend .updated { font-size: 8px; margin-top: 2px; }
         .flood-info { min-width: 146px; max-width: 190px; font-size: 11px; }
-        .city-alert-banner { font-size: 11px; padding: 7px 8px; }
         .weather-popup {
           font-size: 11px;
           max-width: min(92vw, 238px);
@@ -350,7 +317,6 @@ export function buildCalambaMapHtml(
       var areaLayer = L.layerGroup();
       var incidentLayer = L.layerGroup();
       var responderRouteLayer = L.layerGroup();
-      var cityAlertControl = null;
       var legendVisible = false;
       var legendControl = null;
       var legendToggleControl = null;
@@ -1191,36 +1157,6 @@ export function buildCalambaMapHtml(
           });
       }
 
-      function clearCityAlert() {
-        if (cityAlertControl) {
-          map.removeControl(cityAlertControl);
-          cityAlertControl = null;
-        }
-      }
-
-      function renderCityAlert(text) {
-        clearCityAlert();
-        cityAlertControl = L.control({ position: 'topright' });
-        cityAlertControl.onAdd = function() {
-          var wrap = L.DomUtil.create('div', 'city-alert-banner-wrap');
-          var closeButton = L.DomUtil.create('button', 'city-alert-close', wrap);
-          closeButton.type = 'button';
-          closeButton.textContent = 'x';
-
-          var banner = L.DomUtil.create('div', 'city-alert-banner', wrap);
-          banner.textContent = text;
-
-          L.DomEvent.disableClickPropagation(wrap);
-          L.DomEvent.on(closeButton, 'click', function(event) {
-            L.DomEvent.stopPropagation(event);
-            clearCityAlert();
-          });
-
-          return wrap;
-        };
-        cityAlertControl.addTo(map);
-      }
-
       function refreshRainImpactData() {
         if (!payload.rainImpactUrl) {
           return;
@@ -1236,10 +1172,6 @@ export function buildCalambaMapHtml(
           .then(function(data) {
             lastLegendUpdatedAt = data && data.updatedAt ? data.updatedAt : new Date().toISOString();
             var impacts = Array.isArray(data && data.barangayImpacts) ? data.barangayImpacts : [];
-            var hasActiveRain = impacts.some(function(item) {
-              var rain = Number(item && item.rainIntensityMmPerHour);
-              return Number.isFinite(rain) && rain > ${MIN_ACTIVE_RAIN_MM_PER_HOUR};
-            });
             var nextLookup = {};
             impacts.forEach(function(item) {
               var key = normalizeBarangayName(item && item.barangayName);
@@ -1280,19 +1212,10 @@ export function buildCalambaMapHtml(
             renderWeatherFillLayer();
             renderBarangayTemperatureLayer();
 
-            cityWeather = data && data.cityWeather ? data.cityWeather : null;
-            var cityAlert = cityWeather && cityWeather.cityWideTyphoonAlert ? cityWeather.cityWideTyphoonAlert : null;
-            if (cityAlert && cityAlert.active && hasActiveRain) {
-              renderCityAlert('CITY-WIDE TYPHOON ALERT: ' + String(cityAlert.message || 'Potential full-city typhoon path impact detected.'));
-            } else {
-              clearCityAlert();
-            }
-
             applyLayerVisibility();
             renderLegendControl();
           })
           .catch(function() {
-            clearCityAlert();
             setRainIntensityFromMmPerHour(0);
           });
       }

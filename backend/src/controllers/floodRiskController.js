@@ -802,13 +802,6 @@ async function buildCalambaRainImpactPayload() {
     })
     .filter(Boolean);
 
-  const typhoonAffectedCount = barangayImpacts.filter((item) => item.typhoonForecastImpact !== 'Low').length;
-  const coveragePct = barangayImpacts.length > 0 ? (typhoonAffectedCount / barangayImpacts.length) * 100 : 0;
-  const cityWideTyphoonAlert =
-    Boolean(weatherSignal.typhoonForecast.pathLikelyAffectingCalamba) &&
-    barangayImpacts.length > 0 &&
-    typhoonAffectedCount === barangayImpacts.length;
-
   return {
     updatedAt: new Date().toISOString(),
     pollIntervalMs: RAIN_IMPACT_CACHE_TTL_MS,
@@ -826,15 +819,6 @@ async function buildCalambaRainImpactPayload() {
         pathLikelyAffectingCalamba: weatherSignal.typhoonForecast.pathLikelyAffectingCalamba,
         expectedPeakWindKph: weatherSignal.typhoonForecast.expectedPeakWindKph,
         expectedRain24hMm: weatherSignal.typhoonForecast.expectedRain24hMm,
-      },
-      cityWideTyphoonAlert: {
-        active: cityWideTyphoonAlert,
-        affectedBarangays: typhoonAffectedCount,
-        totalBarangays: barangayImpacts.length,
-        coveragePct: Number(coveragePct.toFixed(1)),
-        message: cityWideTyphoonAlert
-          ? 'Typhoon path signal indicates city-wide impact across all Calamba barangays. Immediate city-wide preparedness is advised.'
-          : 'No full city-wide typhoon path impact detected at this time.',
       },
     },
     barangayImpacts,
