@@ -54,6 +54,16 @@ type RescuePlan = {
   source: 'osrm';
 };
 
+type SubmittedEvacuationRoute = {
+  reportId: number;
+  area: EvacuationArea;
+  origin: Coordinate;
+  routeCoordinates: Coordinate[];
+  distanceKm: number | null;
+  etaText: string | null;
+  status: 'loading' | 'ready' | 'unavailable';
+};
+
 const RESCUE_PIPELINE_TIMEOUT_MS = 18_000;
 
 type RescueRecord = {
@@ -1472,6 +1482,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const [routeDistanceKm, setRouteDistanceKm] = useState<number | null>(null);
   const [routeEtaText, setRouteEtaText] = useState<string | null>(null);
   const [routeSource, setRouteSource] = useState<'osrm' | null>(null);
+  const [submittedEvacuationRoute, setSubmittedEvacuationRoute] = useState<SubmittedEvacuationRoute | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [routingRecommendation, setRoutingRecommendation] = useState(false);
   const [rescueNotes, setRescueNotes] = useState('');
@@ -1503,6 +1514,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const handledFloodAlertRequestRef = useRef<number | null>(null);
   const recommendationAttemptRef = useRef(0);
   const initialMapHtmlRef = useRef<string | null>(null);
+  const submittedRouteKeyRef = useRef('');
+  const submittedRouteAbortRef = useRef<AbortController | null>(null);
 
   const fetchEvacuationAreas = useCallback(async (
     updateMap = true,
@@ -1617,6 +1630,12 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
     const rescueLocation = currentLocationResult.location;
     setUserLocation(rescueLocation);
+    if (Platform.OS === 'web') {
+      submittedRouteAbortRef.current?.abort();
+      submittedRouteAbortRef.current = null;
+      submittedRouteKeyRef.current = '';
+      setSubmittedEvacuationRoute(null);
+    }
 
     const lifecycle = recommendationLifecycle.begin(RESCUE_PIPELINE_TIMEOUT_MS);
     const attemptNumber = ++recommendationAttemptRef.current;
@@ -1850,6 +1869,66 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     setRouteSource(plan.source);
   }
 
+  const loadSubmittedWebRoute = useCallback((
+    reportId: number,
+    origin: Coordinate,
+    area: EvacuationArea,
+  ) => {
+    if (Platform.OS !== 'web') return;
+
+    const routeKey = [
+      reportId,
+      origin.latitude,
+      origin.longitude,
+      area.id,
+      area.latitude,
+      area.longitude,
+    ].join(':');
+    if (submittedRouteKeyRef.current === routeKey) return;
+
+    submittedRouteAbortRef.current?.abort();
+    const controller = new AbortController();
+    submittedRouteAbortRef.current = controller;
+    submittedRouteKeyRef.current = routeKey;
+    setSubmittedEvacuationRoute({
+      reportId,
+      area,
+      origin,
+      routeCoordinates: [],
+      distanceKm: null,
+      etaText: null,
+      status: 'loading',
+    });
+
+    void fetchRoadRoute(origin, {
+      latitude: area.latitude,
+      longitude: area.longitude,
+    }, true, 3, controller.signal)
+      .then((road) => {
+        if (controller.signal.aborted || submittedRouteKeyRef.current !== routeKey) return;
+        setSubmittedEvacuationRoute({
+          reportId,
+          area,
+          origin,
+          routeCoordinates: road.routeCoordinates,
+          distanceKm: road.distanceKm,
+          etaText: formatEtaText(road.etaMinutes),
+          status: 'ready',
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted || submittedRouteKeyRef.current !== routeKey) return;
+        setSubmittedEvacuationRoute((current) => current?.reportId === reportId
+          ? { ...current, status: 'unavailable' }
+          : current);
+      })
+      .finally(() => {
+        if (submittedRouteAbortRef.current === controller) {
+          submittedRouteAbortRef.current = null;
+        }
+      });
+  }, []);
+
   useEffect(() => {
     if (!isScreenFocused) return;
     if (!requestStarted || !userLocation || !selectedArea) {
@@ -1909,33 +1988,52 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     };
   }, [isScreenFocused, requestStarted, selectedArea?.id, selectedArea?.latitude, selectedArea?.longitude, showNotice, userLocation]);
 
+  useEffect(() => () => {
+    submittedRouteAbortRef.current?.abort();
+  }, []);
+
   const apiBaseUrl = String(api.defaults.baseURL || 'http://localhost:4000/api').replace(/\/$/, '');
 
-  if (userLocation && mapVisualReady && !initialMapHtmlRef.current) {
+  const webSubmittedRoute = Platform.OS === 'web' ? submittedEvacuationRoute : null;
+  const displayedMapLocation = webSubmittedRoute?.origin ?? userLocation;
+  const displayedMapAreas = useMemo(() => {
+    if (requestStarted && selectedArea) return [selectedArea];
+    if (webSubmittedRoute) return [webSubmittedRoute.area];
+    return mapEvacuationAreas;
+  }, [mapEvacuationAreas, requestStarted, selectedArea, webSubmittedRoute]);
+  const displayedSelectedAreaId = requestStarted
+    ? selectedAreaId
+    : webSubmittedRoute?.area.id ?? null;
+  const displayedRouteCoordinates = requestStarted
+    ? routeCoordinates
+    : webSubmittedRoute?.routeCoordinates ?? routeCoordinates;
+  const displayRouteContext = requestStarted || Boolean(webSubmittedRoute);
+
+  if (displayedMapLocation && mapVisualReady && !initialMapHtmlRef.current) {
     initialMapHtmlRef.current = buildLeafletHtml(
-      userLocation,
-      requestStarted && selectedArea ? [selectedArea] : mapEvacuationAreas,
-      selectedAreaId,
+      displayedMapLocation,
+      displayedMapAreas,
+      displayedSelectedAreaId,
       true,
-      requestStarted,
-      routeCoordinates,
+      displayRouteContext,
+      displayedRouteCoordinates,
       apiBaseUrl,
       layerVisibilityRef.current,
       isMapFullscreen,
     );
   }
   const mapHtml = initialMapHtmlRef.current;
-  const mapUpdateMessage = useMemo(() => userLocation ? ({
+  const mapUpdateMessage = useMemo(() => displayedMapLocation ? ({
     type: 'rescue-map-update',
     data: {
-      userLocation,
-      allAreas: requestStarted && selectedArea ? [selectedArea] : mapEvacuationAreas,
-      selectedAreaId,
+      userLocation: displayedMapLocation,
+      allAreas: displayedMapAreas,
+      selectedAreaId: displayedSelectedAreaId,
       showAreas: true,
-      requestStarted,
-      routeCoordinates,
+      requestStarted: displayRouteContext,
+      routeCoordinates: displayedRouteCoordinates,
     },
-  }) : null, [mapEvacuationAreas, requestStarted, routeCoordinates, selectedArea, selectedAreaId, userLocation]);
+  }) : null, [displayRouteContext, displayedMapAreas, displayedMapLocation, displayedRouteCoordinates, displayedSelectedAreaId]);
 
   function applyProofImage(asset: ImagePicker.ImagePickerAsset) {
     setProofImageUri(asset.uri || null);
@@ -2083,6 +2181,13 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           : `Selected evacuation area: ${refreshedSelected.name}.`,
       });
 
+      const createdReportId = Number(createdReport?.id);
+      const savedAreaId = String(createdReport?.evacuation_area_id ?? refreshedSelected.id);
+      const savedArea = latestAreas.find((area) => String(area.id) === savedAreaId) ?? refreshedSelected;
+      if (Number.isFinite(createdReportId)) {
+        loadSubmittedWebRoute(createdReportId, submissionLocation, savedArea);
+      }
+
       setRequestStarted(false);
       setSelectedAreaId(null);
       setProofImageUri(null);
@@ -2199,6 +2304,46 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             <MaterialCommunityIcons name="fullscreen" size={18} color="#fff" />
           </TouchableOpacity>
         </View>
+
+        {webSubmittedRoute ? (
+          <View style={st.submittedRouteCard} accessibilityLiveRegion="polite">
+            <View style={st.submittedRouteHeader}>
+              <MaterialCommunityIcons name="map-marker-path" size={22} color="#15803d" />
+              <View style={st.submittedRouteHeaderCopy}>
+                <Text style={st.submittedRouteTitle}>Suggested evacuation route</Text>
+                <Text style={st.submittedRouteDestination}>{webSubmittedRoute.area.name}</Text>
+              </View>
+            </View>
+            {webSubmittedRoute.status === 'loading' ? (
+              <View style={st.submittedRouteLoading}>
+                <ActivityIndicator size="small" color="#15803d" />
+                <Text style={st.submittedRouteStatus}>Loading the road route...</Text>
+              </View>
+            ) : null}
+            {webSubmittedRoute.status === 'ready' ? (
+              <View style={st.submittedRouteMetrics}>
+                <View style={st.submittedRouteMetric}>
+                  <Text style={st.submittedRouteMetricLabel}>Road distance</Text>
+                  <Text style={st.submittedRouteMetricValue}>
+                    {webSubmittedRoute.distanceKm === null ? '-' : `${webSubmittedRoute.distanceKm.toFixed(2)} km`}
+                  </Text>
+                </View>
+                <View style={st.submittedRouteMetric}>
+                  <Text style={st.submittedRouteMetricLabel}>Estimated travel time</Text>
+                  <Text style={st.submittedRouteMetricValue}>{webSubmittedRoute.etaText || '-'}</Text>
+                </View>
+              </View>
+            ) : null}
+            {webSubmittedRoute.status === 'unavailable' ? (
+              <Text style={st.submittedRouteError}>
+                The rescue request was submitted, but the suggested road route could not be loaded. You can continue to track the request normally.
+              </Text>
+            ) : null}
+            <Text style={st.submittedRouteDisclaimer}>
+              This is a suggested road route only. It is not verified flood-free.
+            </Text>
+          </View>
+        ) : null}
 
         {requestStarted ? (
           <KeyboardAvoidingView
@@ -2338,7 +2483,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                     <Text style={st.areaMetaLabel}>ETA:</Text>
                     <Text style={st.areaAddr}>{routeEtaText || 'Calculating...'}</Text>
                     <Text style={st.areaMetaLabel}>Route Type:</Text>
-                    <Text style={st.areaAddr}>{routeSource === 'osrm' ? 'Verified driving route' : 'Verifying road access...'}</Text>
+                    <Text style={st.areaAddr}>{routeSource === 'osrm'
+                      ? Platform.OS === 'web' ? 'Suggested evacuation route' : 'Verified driving route'
+                      : 'Verifying road access...'}</Text>
                   </View>
                 </View>
               ) : (
@@ -2443,6 +2590,27 @@ const st = StyleSheet.create({
   mapPlaceholder: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, backgroundColor: '#f8fafc' },
   mapPlaceholderTitle: { marginTop: 10, color: editorial.ink, fontSize: 14, fontWeight: '800' },
   mapPlaceholderText: { marginTop: 4, color: '#64748b', fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  submittedRouteCard: {
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: '#86efac',
+    borderRadius: 12,
+    backgroundColor: '#f0fdf4',
+  },
+  submittedRouteHeader: { flexDirection: 'row', alignItems: 'flex-start' },
+  submittedRouteHeaderCopy: { flex: 1, minWidth: 0, marginLeft: 9 },
+  submittedRouteTitle: { color: '#14532d', fontSize: 15, lineHeight: 20, fontWeight: '800' },
+  submittedRouteDestination: { color: editorial.ink, fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 1 },
+  submittedRouteLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  submittedRouteStatus: { color: '#475569', fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  submittedRouteMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  submittedRouteMetric: { flexGrow: 1, flexBasis: 180, minWidth: 0, padding: 9, borderRadius: 9, backgroundColor: '#ffffff' },
+  submittedRouteMetricLabel: { color: editorial.muted, fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  submittedRouteMetricValue: { color: '#166534', fontSize: 14, lineHeight: 19, fontWeight: '800', marginTop: 2 },
+  submittedRouteError: { color: '#9a3412', fontSize: 12, lineHeight: 18, fontWeight: '600', marginTop: 10 },
+  submittedRouteDisclaimer: { color: '#475569', fontSize: 11, lineHeight: 16, marginTop: 10 },
   fsEnterBtn: {
     position: 'absolute', bottom: 10, right: 10,
     backgroundColor: 'rgba(15,23,42,0.82)', borderRadius: 8,

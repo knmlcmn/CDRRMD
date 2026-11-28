@@ -23,7 +23,7 @@ test('Request Rescue renders its native shell before location and map readiness'
 test('map construction and noncritical history wait until navigation interactions settle', async () => {
   const screen = await readFile(screenPath, 'utf8');
   assert.match(screen, /InteractionManager\.runAfterInteractions\(\(\) => \{[\s\S]*?setMapVisualReady\(true\)/);
-  assert.match(screen, /if \(userLocation && mapVisualReady && !initialMapHtmlRef\.current\)/);
+  assert.match(screen, /if \(displayedMapLocation && mapVisualReady && !initialMapHtmlRef\.current\)/);
   assert.match(screen, /InteractionManager\.runAfterInteractions\(\(\) => \{[\s\S]*?loadRecentRescueRecords/);
   assert.match(screen, /historyTask\.cancel\(\)/);
 });
