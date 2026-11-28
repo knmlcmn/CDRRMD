@@ -54,16 +54,6 @@ type RescuePlan = {
   source: 'osrm';
 };
 
-type SubmittedEvacuationRoute = {
-  reportId: number;
-  area: EvacuationArea;
-  origin: Coordinate;
-  routeCoordinates: Coordinate[];
-  distanceKm: number | null;
-  etaText: string | null;
-  status: 'loading' | 'ready' | 'unavailable';
-};
-
 const RESCUE_PIPELINE_TIMEOUT_MS = 18_000;
 
 type RescueRecord = {
@@ -189,17 +179,20 @@ async function resolveBestRoadPlan(
   evacuationAreas: EvacuationArea[],
   peopleCount = 1,
   signal?: AbortSignal,
+  rankedAreas?: EvacuationArea[],
 ): Promise<RescuePlan | null> {
-  const eligibleAreas = evacuationAreas.filter((area) =>
-    isInSupportedRoutingBarangay(area) && hasCapacityFor(area, peopleCount));
-  // OSRM table cost grows with every destination. Geographic shortlisting is
-  // local CPU work; final selection still uses verified road distance.
-  const availableAreas = rankNearestEligibleEvacuationCenters(
-    userLocation,
-    eligibleAreas,
-    peopleCount,
-    Math.max(eligibleAreas.length, 1),
-  ).map((candidate) => candidate.area);
+  const availableAreas = rankedAreas ?? (() => {
+    const eligibleAreas = evacuationAreas.filter((area) =>
+      isInSupportedRoutingBarangay(area) && hasCapacityFor(area, peopleCount));
+    // OSRM table cost grows with every destination. Geographic shortlisting is
+    // local CPU work; final selection still uses verified road distance.
+    return rankNearestEligibleEvacuationCenters(
+      userLocation,
+      eligibleAreas,
+      peopleCount,
+      Math.max(eligibleAreas.length, 1),
+    ).map((candidate) => candidate.area);
+  })();
   const bestRoute = await fetchBestRoadRouteProgressively(
     userLocation,
     availableAreas.map((area) => ({
@@ -1482,7 +1475,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const [routeDistanceKm, setRouteDistanceKm] = useState<number | null>(null);
   const [routeEtaText, setRouteEtaText] = useState<string | null>(null);
   const [routeSource, setRouteSource] = useState<'osrm' | null>(null);
-  const [submittedEvacuationRoute, setSubmittedEvacuationRoute] = useState<SubmittedEvacuationRoute | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [routingRecommendation, setRoutingRecommendation] = useState(false);
   const [rescueNotes, setRescueNotes] = useState('');
@@ -1514,8 +1506,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const handledFloodAlertRequestRef = useRef<number | null>(null);
   const recommendationAttemptRef = useRef(0);
   const initialMapHtmlRef = useRef<string | null>(null);
-  const submittedRouteKeyRef = useRef('');
-  const submittedRouteAbortRef = useRef<AbortController | null>(null);
 
   const fetchEvacuationAreas = useCallback(async (
     updateMap = true,
@@ -1622,7 +1612,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }, [recommendationLifecycle]),
   );
 
-  const beginRescueRequest = useCallback(async () => {
+  const beginRescueRequest = useCallback(async (partySizeOverride?: number) => {
+    const routingPartySize = Number.isInteger(partySizeOverride) && Number(partySizeOverride) > 0
+      ? Number(partySizeOverride)
+      : peopleCount;
     const currentLocationResult = await requireLiveLocation(true, { requireCurrentPosition: true });
     if (!currentLocationResult.ok) {
       showNotice('Location required', currentLocationResult.message);
@@ -1630,13 +1623,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
     const rescueLocation = currentLocationResult.location;
     setUserLocation(rescueLocation);
-    if (Platform.OS === 'web') {
-      submittedRouteAbortRef.current?.abort();
-      submittedRouteAbortRef.current = null;
-      submittedRouteKeyRef.current = '';
-      setSubmittedEvacuationRoute(null);
-    }
-
     const lifecycle = recommendationLifecycle.begin(RESCUE_PIPELINE_TIMEOUT_MS);
     const attemptNumber = ++recommendationAttemptRef.current;
     const isCurrent = lifecycle.isCurrent;
@@ -1719,7 +1705,13 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       return;
     }
     setRescueBarangay(reportBarangay);
-    if (!latestAreas.some((area) => isInSupportedRoutingBarangay(area) && hasCapacityFor(area, peopleCount))) {
+    const eligibleCandidates = rankNearestEligibleEvacuationCenters(
+      rescueLocation,
+      latestAreas.filter((area) => isInSupportedRoutingBarangay(area)),
+      routingPartySize,
+      Math.max(latestAreas.length, 1),
+    );
+    if (eligibleCandidates.length === 0) {
       showNotice('No verified evacuation destination', 'No active center in the six supported barangays currently has verified coordinates and available capacity. Road reachability does not establish flood safety; operational suitability must be reviewed.');
       setRoutingRecommendation(false);
       lifecycle.finish();
@@ -1727,16 +1719,34 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       return;
     }
 
+    // Resident Web can proceed as soon as capacity identifies a candidate.
+    // OSRM then refines the destination and fills in geometry/metrics without
+    // blocking proof capture or submission. The owned lifecycle below remains
+    // the only route request, avoiding a duplicate selected-area refresh.
+    if (Platform.OS === 'web') {
+      const preliminaryArea = eligibleCandidates[0].area;
+      appliedRoadPlanAreaIdRef.current = preliminaryArea.id;
+      setSelectedAreaId(preliminaryArea.id);
+    }
+
     const routeMarker = beginPerformanceStage('evacuation-road-routing');
     try {
-      const plan = await resolveBestRoadPlan(rescueLocation, latestAreas, peopleCount, lifecycle.signal);
+      const plan = await resolveBestRoadPlan(
+        rescueLocation,
+        latestAreas,
+        routingPartySize,
+        lifecycle.signal,
+        eligibleCandidates.map((candidate) => candidate.area),
+      );
       if (!isCurrent()) return;
       endPerformanceStage(routeMarker, { success: Boolean(plan), candidateCount: latestAreas.length });
       if (!plan) {
-        showNotice(
-          'No reachable evacuation area',
-          `No available evacuation center could be reached through the current road network. Please try again shortly.`,
-        );
+        if (Platform.OS !== 'web') {
+          showNotice(
+            'No reachable evacuation area',
+            `No available evacuation center could be reached through the current road network. Please try again shortly.`,
+          );
+        }
         return;
       }
       applyRoadPlan(plan);
@@ -1747,10 +1757,12 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         return;
       }
       endPerformanceStage(routeMarker, { success: false, candidateCount: latestAreas.length, attemptNumber });
-      showNotice(
-        'Road routing unavailable',
-        'Unable to verify road reachability to an evacuation center. Road reachability does not establish flood safety or operational suitability.',
-      );
+      if (Platform.OS !== 'web') {
+        showNotice(
+          'Road routing unavailable',
+          'Unable to verify road reachability to an evacuation center. Road reachability does not establish flood safety or operational suitability.',
+        );
+      }
     } finally {
       if (isCurrent()) {
         setRoutingRecommendation(false);
@@ -1775,7 +1787,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     setRescueNotes('');
     setProofImageUri(null);
     setProofImageBase64(null);
-    void beginRescueRequest();
+    void beginRescueRequest(1);
   }, [beginRescueRequest, floodAlertRescueRequest, userLocation]);
 
   const loadRecentRescueRecords = useCallback(async () => {
@@ -1869,66 +1881,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     setRouteSource(plan.source);
   }
 
-  const loadSubmittedWebRoute = useCallback((
-    reportId: number,
-    origin: Coordinate,
-    area: EvacuationArea,
-  ) => {
-    if (Platform.OS !== 'web') return;
-
-    const routeKey = [
-      reportId,
-      origin.latitude,
-      origin.longitude,
-      area.id,
-      area.latitude,
-      area.longitude,
-    ].join(':');
-    if (submittedRouteKeyRef.current === routeKey) return;
-
-    submittedRouteAbortRef.current?.abort();
-    const controller = new AbortController();
-    submittedRouteAbortRef.current = controller;
-    submittedRouteKeyRef.current = routeKey;
-    setSubmittedEvacuationRoute({
-      reportId,
-      area,
-      origin,
-      routeCoordinates: [],
-      distanceKm: null,
-      etaText: null,
-      status: 'loading',
-    });
-
-    void fetchRoadRoute(origin, {
-      latitude: area.latitude,
-      longitude: area.longitude,
-    }, true, 3, controller.signal)
-      .then((road) => {
-        if (controller.signal.aborted || submittedRouteKeyRef.current !== routeKey) return;
-        setSubmittedEvacuationRoute({
-          reportId,
-          area,
-          origin,
-          routeCoordinates: road.routeCoordinates,
-          distanceKm: road.distanceKm,
-          etaText: formatEtaText(road.etaMinutes),
-          status: 'ready',
-        });
-      })
-      .catch(() => {
-        if (controller.signal.aborted || submittedRouteKeyRef.current !== routeKey) return;
-        setSubmittedEvacuationRoute((current) => current?.reportId === reportId
-          ? { ...current, status: 'unavailable' }
-          : current);
-      })
-      .finally(() => {
-        if (submittedRouteAbortRef.current === controller) {
-          submittedRouteAbortRef.current = null;
-        }
-      });
-  }, []);
-
   useEffect(() => {
     if (!isScreenFocused) return;
     if (!requestStarted || !userLocation || !selectedArea) {
@@ -1988,52 +1940,38 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     };
   }, [isScreenFocused, requestStarted, selectedArea?.id, selectedArea?.latitude, selectedArea?.longitude, showNotice, userLocation]);
 
-  useEffect(() => () => {
-    submittedRouteAbortRef.current?.abort();
-  }, []);
-
   const apiBaseUrl = String(api.defaults.baseURL || 'http://localhost:4000/api').replace(/\/$/, '');
 
-  const webSubmittedRoute = Platform.OS === 'web' ? submittedEvacuationRoute : null;
-  const displayedMapLocation = webSubmittedRoute?.origin ?? userLocation;
   const displayedMapAreas = useMemo(() => {
     if (requestStarted && selectedArea) return [selectedArea];
-    if (webSubmittedRoute) return [webSubmittedRoute.area];
     return mapEvacuationAreas;
-  }, [mapEvacuationAreas, requestStarted, selectedArea, webSubmittedRoute]);
-  const displayedSelectedAreaId = requestStarted
-    ? selectedAreaId
-    : webSubmittedRoute?.area.id ?? null;
-  const displayedRouteCoordinates = requestStarted
-    ? routeCoordinates
-    : webSubmittedRoute?.routeCoordinates ?? routeCoordinates;
-  const displayRouteContext = requestStarted || Boolean(webSubmittedRoute);
+  }, [mapEvacuationAreas, requestStarted, selectedArea]);
 
-  if (displayedMapLocation && mapVisualReady && !initialMapHtmlRef.current) {
+  if (userLocation && mapVisualReady && !initialMapHtmlRef.current) {
     initialMapHtmlRef.current = buildLeafletHtml(
-      displayedMapLocation,
+      userLocation,
       displayedMapAreas,
-      displayedSelectedAreaId,
+      selectedAreaId,
       true,
-      displayRouteContext,
-      displayedRouteCoordinates,
+      requestStarted,
+      routeCoordinates,
       apiBaseUrl,
       layerVisibilityRef.current,
       isMapFullscreen,
     );
   }
   const mapHtml = initialMapHtmlRef.current;
-  const mapUpdateMessage = useMemo(() => displayedMapLocation ? ({
+  const mapUpdateMessage = useMemo(() => userLocation ? ({
     type: 'rescue-map-update',
     data: {
-      userLocation: displayedMapLocation,
+      userLocation,
       allAreas: displayedMapAreas,
-      selectedAreaId: displayedSelectedAreaId,
+      selectedAreaId,
       showAreas: true,
-      requestStarted: displayRouteContext,
-      routeCoordinates: displayedRouteCoordinates,
+      requestStarted,
+      routeCoordinates,
     },
-  }) : null, [displayRouteContext, displayedMapAreas, displayedMapLocation, displayedRouteCoordinates, displayedSelectedAreaId]);
+  }) : null, [displayedMapAreas, requestStarted, routeCoordinates, selectedAreaId, userLocation]);
 
   function applyProofImage(asset: ImagePicker.ImagePickerAsset) {
     setProofImageUri(asset.uri || null);
@@ -2091,6 +2029,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       return;
     }
 
+    if (Platform.OS === 'web') {
+      recommendationLifecycle.cancel();
+      setRoutingRecommendation(false);
+    }
     setSubmitting(true);
     let latestAreas: EvacuationArea[];
     try {
@@ -2181,13 +2123,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           : `Selected evacuation area: ${refreshedSelected.name}.`,
       });
 
-      const createdReportId = Number(createdReport?.id);
-      const savedAreaId = String(createdReport?.evacuation_area_id ?? refreshedSelected.id);
-      const savedArea = latestAreas.find((area) => String(area.id) === savedAreaId) ?? refreshedSelected;
-      if (Number.isFinite(createdReportId)) {
-        loadSubmittedWebRoute(createdReportId, submissionLocation, savedArea);
-      }
-
       setRequestStarted(false);
       setSelectedAreaId(null);
       setProofImageUri(null);
@@ -2256,6 +2191,16 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
 
   const isAlertVerifiedRequest = Number.isInteger(floodAlertNotificationId);
   const locationVerified = !loading && Boolean(userLocation);
+  const webPreSubmissionRoute = Platform.OS === 'web' && requestStarted ? selectedArea : null;
+  const webRouteReady = Boolean(webPreSubmissionRoute && routeSource === 'osrm');
+  const webRouteLoading = Boolean(webPreSubmissionRoute && routingRecommendation && !webRouteReady);
+  const webRouteUnavailable = Boolean(webPreSubmissionRoute && !routingRecommendation && !webRouteReady);
+  const routeBlocksSubmission = Platform.OS !== 'web'
+    && (routeSource !== 'osrm' || routingRecommendation);
+  const submitDisabled = (!isAlertVerifiedRequest && (!proofImageUri || !proofImageBase64))
+    || !selectedArea
+    || routeBlocksSubmission
+    || submitting;
 
   return (
     <View style={st.root}>
@@ -2305,38 +2250,38 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           </TouchableOpacity>
         </View>
 
-        {webSubmittedRoute ? (
+        {webPreSubmissionRoute ? (
           <View style={st.submittedRouteCard} accessibilityLiveRegion="polite">
             <View style={st.submittedRouteHeader}>
               <MaterialCommunityIcons name="map-marker-path" size={22} color="#15803d" />
               <View style={st.submittedRouteHeaderCopy}>
                 <Text style={st.submittedRouteTitle}>Suggested evacuation route</Text>
-                <Text style={st.submittedRouteDestination}>{webSubmittedRoute.area.name}</Text>
+                <Text style={st.submittedRouteDestination}>{webPreSubmissionRoute.name}</Text>
               </View>
             </View>
-            {webSubmittedRoute.status === 'loading' ? (
+            {webRouteLoading ? (
               <View style={st.submittedRouteLoading}>
                 <ActivityIndicator size="small" color="#15803d" />
                 <Text style={st.submittedRouteStatus}>Loading the road route...</Text>
               </View>
             ) : null}
-            {webSubmittedRoute.status === 'ready' ? (
+            {webRouteReady ? (
               <View style={st.submittedRouteMetrics}>
                 <View style={st.submittedRouteMetric}>
                   <Text style={st.submittedRouteMetricLabel}>Road distance</Text>
                   <Text style={st.submittedRouteMetricValue}>
-                    {webSubmittedRoute.distanceKm === null ? '-' : `${webSubmittedRoute.distanceKm.toFixed(2)} km`}
+                    {routeDistanceKm === null ? '-' : `${routeDistanceKm.toFixed(2)} km`}
                   </Text>
                 </View>
                 <View style={st.submittedRouteMetric}>
                   <Text style={st.submittedRouteMetricLabel}>Estimated travel time</Text>
-                  <Text style={st.submittedRouteMetricValue}>{webSubmittedRoute.etaText || '-'}</Text>
+                  <Text style={st.submittedRouteMetricValue}>{routeEtaText || '-'}</Text>
                 </View>
               </View>
             ) : null}
-            {webSubmittedRoute.status === 'unavailable' ? (
+            {webRouteUnavailable ? (
               <Text style={st.submittedRouteError}>
-                The rescue request was submitted, but the suggested road route could not be loaded. You can continue to track the request normally.
+                The evacuation center was identified, but its suggested road route could not be loaded. You can still provide proof and submit the rescue request.
               </Text>
             ) : null}
             <Text style={st.submittedRouteDisclaimer}>
@@ -2369,12 +2314,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                   style={[
                     st.submitBtn,
                     isAlertVerifiedRequest && st.centeredSubmitButton,
-                    (!isAlertVerifiedRequest && (!proofImageUri || !proofImageBase64)) || !selectedArea || routeSource !== 'osrm' || routingRecommendation || submitting
-                      ? st.submitBtnDisabled
-                      : null,
+                    submitDisabled ? st.submitBtnDisabled : null,
                   ]}
                   activeOpacity={0.88}
-                  disabled={(!isAlertVerifiedRequest && (!proofImageUri || !proofImageBase64)) || !selectedArea || routeSource !== 'osrm' || routingRecommendation || submitting}
+                  disabled={submitDisabled}
                   onPress={() => { void handleSubmitRescue(); }}
                 >
                   {submitting ? <ActivityIndicator color="#fff" /> : <Text style={st.submitBtnText}>Submit</Text>}
