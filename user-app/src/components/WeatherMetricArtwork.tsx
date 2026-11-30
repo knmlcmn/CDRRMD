@@ -20,12 +20,12 @@ export function weatherAdvice(code?: number, temperature?: number) {
   const temperatureIcon = temperatureIconFromCelsius(temperature);
 
   if (weatherIcon === 'thunder') return 'Thunderstorms are possible. Stay indoors and avoid exposed areas.';
-  if (weatherIcon === 'rainy') return 'Rain is expected. Bring protection and watch for slippery or flooded roads.';
-  if (temperatureIcon === 'hot') return 'Hot conditions are expected. Stay hydrated and limit prolonged sun exposure.';
-  if (temperatureIcon === 'cold') return 'Cool conditions are expected. Bring an extra layer when heading outside.';
-  if (weatherIcon === 'sunny') return 'Clear and sunny conditions are expected throughout the area.';
-  if (weatherIcon === 'cloudy') return 'Cloud cover is expected throughout the area.';
-  return 'Mild conditions with a mix of sun and clouds are expected.';
+  if (weatherIcon === 'rainy') return 'Rain is possible. Bring protection and watch for slippery or flooded roads.';
+  if (temperatureIcon === 'hot') return 'Hot conditions are possible. Stay hydrated and limit prolonged sun exposure.';
+  if (temperatureIcon === 'cold') return 'Cool conditions are possible. Bring an extra layer when heading outside.';
+  if (weatherIcon === 'sunny') return 'Clear and sunny conditions are possible.';
+  if (weatherIcon === 'cloudy') return 'Cloudy conditions are possible.';
+  return 'Conditions may include a mix of sun and clouds.';
 }
 
 export function WeatherConditionArtwork({ name, scale }: { name: WeatherIconName; scale: number }) {

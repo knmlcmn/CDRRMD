@@ -177,6 +177,7 @@ export function buildCalambaMapHtml(
       .forecast-time-range::-webkit-slider-thumb { appearance: none; background: #f97316; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(249,115,22,.3); cursor: grab; height: 18px; width: 5px; }
       .forecast-time-range::-moz-range-thumb { background: #f97316; border: 2px solid #fff; border-radius: 50%; cursor: grab; height: 18px; width: 5px; }
       .forecast-time-summary { color: #dbeafe; font: 700 10px/1.3 Arial,sans-serif; text-align: center; white-space: nowrap; }
+      .forecast-disclaimer { color: #cbd5e1; font: 600 9px/1.25 Arial,sans-serif; margin-top: 3px; text-align: center; }
       /* In-map layer control */
       .layer-ctrl-wrap {
         font-family: Arial, sans-serif;
@@ -764,10 +765,10 @@ export function buildCalambaMapHtml(
           return;
         }
         if (Boolean(visibility.weatherOverlay)) {
-          summary.textContent = String(frame.label || 'Day') + ' ' + String(frame.dateLabel || '') + ' ' + String(frame.hourLabel || '') + ' - Rain ' +
-            Number(frame.averageRainAmountMm || 0).toFixed(1) + ' mm - Wind ' + Number(frame.averageSpeedKph || 0).toFixed(0) + ' km/h';
+          summary.textContent = String(frame.label || 'Day') + ' ' + String(frame.dateLabel || '') + ' ' + String(frame.hourLabel || '') + ' - Rain is possible; estimate ' +
+            Number(frame.averageRainAmountMm || 0).toFixed(1) + ' mm - Wind forecast ' + Number(frame.averageSpeedKph || 0).toFixed(0) + ' km/h';
         } else {
-          summary.textContent = String(frame.label || 'Wind') + ': ' +
+          summary.textContent = String(frame.label || 'Wind') + ' forecast estimate: ' +
             Number(frame.averageSpeedKph || 0).toFixed(0) + ' km/h average · gusts ' +
             Number(frame.maximumGustKph || 0).toFixed(0) + ' km/h';
         }
@@ -808,8 +809,12 @@ export function buildCalambaMapHtml(
         track.appendChild(labels); track.appendChild(range);
         var summary = document.createElement('div');
         summary.className = 'forecast-time-summary';
+        var disclaimer = document.createElement('div');
+        disclaimer.className = 'forecast-disclaimer';
+        disclaimer.textContent = 'Open-Meteo estimate. Check PAGASA for official advisories and warnings.';
         forecastTimebar.appendChild(track);
         forecastTimebar.appendChild(summary);
+        forecastTimebar.appendChild(disclaimer);
         forecastTimebar.addEventListener('mousedown', function(event) { event.stopPropagation(); });
         forecastTimebar.addEventListener('dblclick', function(event) { event.stopPropagation(); });
         map.getContainer().appendChild(forecastTimebar);
@@ -1307,8 +1312,8 @@ export function buildCalambaMapHtml(
           windHud.textContent = 'Loading wind field...';
           return;
         }
-        var sourceLabel = windFieldData.source === 'Open-Meteo' ? 'Source: Open-Meteo' : 'Surface wind';
-        windHud.innerHTML = '<span class="wind-source">WIND</span> &nbsp; ' + Number(windFieldData.averageSpeedKph || 0).toFixed(0) + ' km/h average &nbsp; ' + sourceLabel;
+        var sourceLabel = windFieldData.source === 'Open-Meteo' ? 'Open-Meteo forecast estimate' : 'Surface wind estimate';
+        windHud.innerHTML = '<span class="wind-source">WIND FORECAST</span> &nbsp; ' + Number(windFieldData.averageSpeedKph || 0).toFixed(0) + ' km/h average &nbsp; ' + sourceLabel;
       }
 
       function updateWindEffectVisibility() {
@@ -1804,7 +1809,7 @@ export function buildCalambaMapHtml(
           windSection =
             '<div class="legend-section-label" style="margin-top:' + (floodOn || weatherOn ? '6px' : '0') + '">' +
               '<span class="legend-section-dot" style="background:#facc15;"></span>' +
-              'Wind speed - ' + escapeHtml(String(forecastFrame.label || 'Current')) + ' (km/h)' +
+              'Wind forecast - ' + escapeHtml(String(forecastFrame.label || 'Forecast')) + ' (km/h)' +
             '</div>' +
             '<div style="height:10px;border-radius:999px;margin:6px 0 3px;background:linear-gradient(90deg,#526fd0 0%,#2daee0 18%,#29d287 36%,#9bd14f 54%,#efa447 72%,#d34891 88%,#8b49b5 100%);"></div>' +
             '<div style="display:flex;justify-content:space-between;color:#475569;font-size:9px;"><span>0</span><span>5</span><span>10</span><span>20</span><span>30</span><span>40</span><span>60</span></div>' +
@@ -1905,23 +1910,24 @@ export function buildCalambaMapHtml(
         if (!Boolean(visibility.weatherOverlay)) {
           return '<strong>' + name + '</strong><br/>' +
             'Baseline Flood Risk: ' + baseRisk + '<br/>' +
-            'Live weather overlay is hidden.';
+            'Forecast estimate overlay is hidden.';
         }
         if (!weatherImpact) {
           return '<strong>' + name + '</strong><br/>' +
             'Baseline Flood Risk: ' + baseRisk + '<br/>' +
-            'Weather: Awaiting live feed...';
+            'Weather forecast: Awaiting estimate...';
         }
 
         var rainIntensity = Number(weatherImpact.rainIntensityMmPerHour || weatherImpact.averageRainfallMmPerHour || 0);
         var rainAccumulation = Math.max(0, rainIntensity * rainAccumulationHours).toFixed(1);
         return '<div class="weather-popup">' +
-          '<div class="head">RAIN ACCUMULATION</div>' +
+          '<div class="head">RAIN FORECAST ESTIMATE</div>' +
           '<strong>' + name + '</strong>' +
           '<table>' +
-            '<tr><td>Next 24 hours</td><td>' + rainAccumulation + ' mm</td></tr>' +
+            '<tr><td>Possible in next 24 hours</td><td>' + rainAccumulation + ' mm</td></tr>' +
             '<tr><td>Baseline Flood Risk</td><td>' + baseRisk + '</td></tr>' +
           '</table>' +
+          '<small>Open-Meteo estimate. Check PAGASA for official advisories and warnings.</small>' +
         '</div>';
       }
 
