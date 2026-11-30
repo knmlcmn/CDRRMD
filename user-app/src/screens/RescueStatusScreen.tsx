@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { AppText as Text } from '../components/Typography';
 import { DashboardHeader } from '../components/DashboardHeader';
 import { editorial } from '../components/EditorialTheme';
@@ -271,6 +271,13 @@ export default function RescueStatusScreen() {
   }, [status]);
 
   const statusLabel = useMemo(() => {
+    if (Platform.OS === 'web') {
+      if (status === 'accepted') return report?.responder_acknowledged_at ? 'Rescue team is on the way' : 'A rescue team has been assigned';
+      if (status === 'in_progress') return report?.picked_up_at ? 'Traveling to the evacuation center' : 'Rescue in progress';
+      if (status === 'resolved') return 'Completed';
+      if (status === 'declined') return 'Request could not be accepted';
+      return 'Request sent — waiting for review';
+    }
     if (status === 'accepted') {
       return report?.assigned_team && !report?.responder_acknowledged_at ? 'Awaiting Responder Acknowledgment' : 'Responder En Route';
     }
@@ -284,7 +291,7 @@ export default function RescueStatusScreen() {
       return 'Declined';
     }
     return 'Pending Validation';
-  }, [report?.assigned_team, report?.responder_acknowledged_at, status]);
+  }, [report?.assigned_team, report?.picked_up_at, report?.responder_acknowledged_at, status]);
 
   const reportCode = report?.report_code || (report ? `RPT-${String(report.id).padStart(6, '0')}` : '-');
   const responderLocation = useMemo(() => (
@@ -338,11 +345,14 @@ export default function RescueStatusScreen() {
     `${apiBaseUrl}/flood-risk/calamba/raster`,
     `${apiBaseUrl}/flood-risk/calamba/rain-impact`,
     { boundary: true, floodHazard: true, evacuationAreas: true, incidentMarkers: true, responderRoute: true, weatherOverlay: false },
-    report?.dispatch_type === 'cddrmd_backup' ? 'Live CDRRMD Rescuer location' : 'Live Barangay Rescuer location',
+    Platform.OS === 'web'
+      ? report?.dispatch_type === 'cddrmd_backup' ? 'CDRRMD rescue team location' : 'Barangay rescue team location'
+      : report?.dispatch_type === 'cddrmd_backup' ? 'Live CDRRMD Rescuer location' : 'Live Barangay Rescuer location',
     Boolean(report?.picked_up_at),
     responderKind,
     userLocation,
     report?.evacuation_area_id ?? null,
+    Platform.OS === 'web',
   ), [apiBaseUrl, incidentLocation, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, trackerEvacuationAreas, userLocation]);
 
   const mapUpdate = useMemo(() => ({
@@ -353,12 +363,17 @@ export default function RescueStatusScreen() {
     routeCoordinates,
     incidentLocation: report?.picked_up_at ? null : incidentLocation,
     selectedReportCode: reportCode,
-    responderLabel: report?.dispatch_type === 'cddrmd_backup' ? 'Live CDRRMD Rescuer location' : 'Live Barangay Rescuer location',
+    responderLabel: Platform.OS === 'web'
+      ? report?.dispatch_type === 'cddrmd_backup' ? 'CDRRMD rescue team location' : 'Barangay rescue team location'
+      : report?.dispatch_type === 'cddrmd_backup' ? 'Live CDRRMD Rescuer location' : 'Live Barangay Rescuer location',
     pickedUp: Boolean(report?.picked_up_at),
     responderKind,
     userLocation,
     recenterUserRequestId: recenterRequestId,
   }), [incidentLocation, recenterRequestId, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, trackerEvacuationAreas, userLocation]);
+
+  const routeDistanceLabel = report?.picked_up_at ? 'Distance to evacuation center' : 'Rescue team distance';
+  const routeTimeLabel = report?.picked_up_at ? 'Estimated travel time to evacuation center' : 'Estimated rescue team arrival';
 
   const recenterOnUser = useCallback(async () => {
     if (locatingUser) return;
@@ -378,7 +393,7 @@ export default function RescueStatusScreen() {
     return (
       <View style={st.loadingWrap}>
         <ActivityIndicator size="large" color="#0d3558" />
-        <Text style={st.loadingText}>Loading rescue status...</Text>
+        <Text style={st.loadingText}>{Platform.OS === 'web' ? 'Loading your rescue request...' : 'Loading rescue status...'}</Text>
       </View>
     );
   }
@@ -392,14 +407,14 @@ export default function RescueStatusScreen() {
       } />
 
       <ScrollView contentContainerStyle={[st.content, { paddingHorizontal: horizontalPadding }]}>
-        <Text style={st.pageTitle}>Rescue Request Status</Text>
+        <Text style={st.pageTitle}>{Platform.OS === 'web' ? 'Your Rescue Request' : 'Rescue Request Status'}</Text>
         {error ? <Text style={st.errorText}>{error}</Text> : null}
 
         <View style={st.mainCard}>
           {report?.outside_normal_service_area ? <Text style={st.outsideAreaWarning}>OUTSIDE NORMAL SERVICE AREA — this is a real request handled by Barangay {report.assigned_barangay || 'the selected service barangay'}. Response availability is not guaranteed.</Text> : null}
           <View style={[st.topRow, isSmall && st.topRowSmall]}>
             <Text style={st.statusText}>Status: <Text style={st.statusStrong}>{statusLabel}</Text></Text>
-            {showRouteMetrics ? <Text style={st.etaText}>{etaMinutes ? `${Math.max(1, etaMinutes - 1)} - ${etaMinutes + 3} mins` : '--'}</Text> : null}
+            {showRouteMetrics ? <Text style={st.etaText}>{Platform.OS === 'web' ? `${routeTimeLabel}: ` : ''}{etaMinutes ? `${Math.max(1, etaMinutes - 1)} - ${etaMinutes + 3} mins` : '--'}</Text> : null}
           </View>
 
           <View style={st.progressTrack}>
@@ -437,38 +452,40 @@ export default function RescueStatusScreen() {
 
         <View style={st.infoCard}>
           <Text style={st.infoTitle}>Request Details</Text>
-          <Text style={st.label}>Report ID</Text>
+          <Text style={st.label}>{Platform.OS === 'web' ? 'Request number' : 'Report ID'}</Text>
           <Text style={st.value}>{reportCode}</Text>
 
-          <Text style={st.label}>Assigned Team</Text>
-          <Text style={st.value}>{report?.assigned_team || 'Waiting assignment'}</Text>
+          <Text style={st.label}>{Platform.OS === 'web' ? 'Rescue team' : 'Assigned Team'}</Text>
+          <Text style={st.value}>{report?.assigned_team || (Platform.OS === 'web' ? 'Waiting for a team to be assigned' : 'Waiting assignment')}</Text>
 
           {showLiveResponseDetails ? (
             <>
-              <Text style={st.label}>Responder Tracking</Text>
-              <Text style={st.value}>{responderLocation ? 'Live location and route active' : report?.assigned_team ? report?.responder_acknowledged_at ? 'Waiting for responder GPS' : 'Waiting for responder acknowledgment' : 'Waiting assignment'}</Text>
+              <Text style={st.label}>{Platform.OS === 'web' ? 'Rescue team location' : 'Responder Tracking'}</Text>
+              <Text style={st.value}>{Platform.OS === 'web'
+                ? responderLocation ? 'Live location is available on the map' : report?.assigned_team ? 'Waiting for the rescue team location' : 'Waiting for a team to be assigned'
+                : responderLocation ? 'Live location and route active' : report?.assigned_team ? report?.responder_acknowledged_at ? 'Waiting for responder GPS' : 'Waiting for responder acknowledgment' : 'Waiting assignment'}</Text>
 
               {showRouteMetrics ? (
                 <>
-                  <Text style={st.label}>Route Distance</Text>
+                  <Text style={st.label}>{Platform.OS === 'web' ? routeDistanceLabel : 'Route Distance'}</Text>
                   <Text style={st.value}>{distanceKm ? `${distanceKm.toFixed(2)} km` : '--'}</Text>
 
-                  <Text style={st.label}>ETA</Text>
+                  <Text style={st.label}>{Platform.OS === 'web' ? routeTimeLabel : 'ETA'}</Text>
                   <Text style={st.value}>{etaMinutes ? `${Math.max(1, etaMinutes - 1)} - ${etaMinutes + 3} mins` : '--'}</Text>
                 </>
               ) : null}
             </>
           ) : null}
 
-          <Text style={st.label}>Submitted</Text>
+          <Text style={st.label}>{Platform.OS === 'web' ? 'Requested on' : 'Submitted'}</Text>
           <Text style={st.value}>{report?.created_at ? new Date(report.created_at).toLocaleString() : '-'}</Text>
 
-          <Text style={st.label}>Last Update</Text>
+          <Text style={st.label}>{Platform.OS === 'web' ? 'Last updated' : 'Last Update'}</Text>
           <Text style={st.value}>{report?.updated_at ? new Date(report.updated_at).toLocaleString() : '-'}</Text>
 
           {status === 'declined' && report?.decline_explanation ? (
             <>
-              <Text style={st.label}>Decline Reason</Text>
+              <Text style={st.label}>{Platform.OS === 'web' ? 'Why the request could not be accepted' : 'Decline Reason'}</Text>
               <Text style={st.value}>{report.decline_explanation}</Text>
             </>
           ) : null}

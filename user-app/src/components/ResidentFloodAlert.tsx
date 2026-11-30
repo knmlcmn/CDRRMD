@@ -375,7 +375,9 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
   const high = String(alert?.severity || '').toLowerCase() === 'high';
   const accent = high ? '#d92d20' : '#d97706';
   const dangerDark = high ? '#7a271a' : '#92400e';
-  const advisoryTitle = high ? 'Immediate evacuation required' : 'Prepare to evacuate';
+  const advisoryTitle = Platform.OS === 'web'
+    ? high ? 'Leave now if it is safe' : 'Get ready to leave'
+    : high ? 'Immediate evacuation required' : 'Prepare to evacuate';
   const advisoryBody = high
     ? `Water has reached a dangerous level${alert?.barangay_name ? ` in Barangay ${alert.barangay_name}` : ''}. Evacuate to higher ground immediately. If you cannot leave safely, request rescue now.`
     : `Water levels are rising${alert?.barangay_name ? ` in Barangay ${alert.barangay_name}` : ''}. Prepare to evacuate immediately. If you need assistance, request rescue now.`;
@@ -404,7 +406,7 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
             <Text style={[styles.emergencyLabel, compact && styles.emergencyLabelCompact]}>EMERGENCY FLOOD ALERT</Text>
             <View style={[styles.risingRow, compact && styles.risingRowCompact]}>
               <MaterialCommunityIcons name="waves-arrow-up" size={compact ? 15 : 18} color="#ffffff" />
-              <Text style={[styles.risingText, compact && styles.risingTextCompact]}>WATER LEVELS ARE RISING</Text>
+              <Text style={[styles.risingText, compact && styles.risingTextCompact]}>{Platform.OS === 'web' ? 'WATER LEVEL IS RISING' : 'WATER LEVELS ARE RISING'}</Text>
             </View>
           </View>
 
@@ -442,14 +444,14 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
               <TouchableOpacity accessibilityRole="button" activeOpacity={0.82} style={[styles.button, styles.rescueButton, compact && styles.rescueButtonCompact, { backgroundColor: accent }]} onPress={sendRescue}>
                 <MaterialCommunityIcons name="alarm-light" size={compact ? 19 : 22} color="#ffffff" />
                 <View style={styles.rescueButtonCopy}>
-                  <Text style={[styles.buttonText, styles.rescueButtonText, compact && styles.buttonTextCompact]}>SEND RESCUE NOW</Text>
-                  {!compact ? <Text style={styles.rescueButtonHint}>I cannot evacuate safely</Text> : null}
+                  <Text style={[styles.buttonText, styles.rescueButtonText, compact && styles.buttonTextCompact]}>{Platform.OS === 'web' ? 'REQUEST RESCUE' : 'SEND RESCUE NOW'}</Text>
+                  {!compact ? <Text style={styles.rescueButtonHint}>{Platform.OS === 'web' ? 'I need help leaving safely' : 'I cannot evacuate safely'}</Text> : null}
                 </View>
                 {!compact ? <MaterialCommunityIcons name="chevron-right" size={24} color="#ffffff" /> : null}
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" activeOpacity={0.82} style={[styles.button, styles.acknowledgeButton, compact && styles.acknowledgeButtonCompact]} onPress={dismiss}>
                 <MaterialCommunityIcons name="check-circle-outline" size={compact ? 17 : 19} color="#475467" />
-                <Text style={[styles.acknowledgeText, compact && styles.acknowledgeTextCompact]}>Acknowledge</Text>
+                <Text style={[styles.acknowledgeText, compact && styles.acknowledgeTextCompact]}>{Platform.OS === 'web' ? 'I Understand' : 'Acknowledge'}</Text>
               </TouchableOpacity>
             </View>
           </View>

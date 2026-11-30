@@ -30,9 +30,13 @@ export default function RequiredLocationModal({ loading, message, activeSession 
           </View>
           <Text style={styles.title}>{activeSession ? 'Keep your location on' : 'Location access required'}</Text>
           <Text style={styles.message}>
-            {activeSession
-              ? 'Your location was turned off or became unavailable. Turn it back on to safely use the app and determine the barangay handling your current activity.'
-              : 'Turn on location to continue. We use your live position to determine the barangay handling your current activity.'}
+            {Platform.OS === 'web'
+              ? activeSession
+                ? 'Your location is unavailable. Turn it back on so emergency information and requests go to the correct barangay.'
+                : 'Turn on location to continue. This helps us show the correct local emergency information and send requests to the right barangay.'
+              : activeSession
+                ? 'Your location was turned off or became unavailable. Turn it back on to safely use the app and determine the barangay handling your current activity.'
+                : 'Turn on location to continue. We use your live position to determine the barangay handling your current activity.'}
           </Text>
           <Text style={styles.supported}>Sampiruhan · Lingga · Palingon · Parian · Uwisan · Looc</Text>
           {message ? <Text style={styles.error}>{message}</Text> : null}
@@ -52,8 +56,8 @@ export default function RequiredLocationModal({ loading, message, activeSession 
           <TouchableOpacity style={[styles.testModeButton, testModeEnabled && styles.testModeButtonEnabled]} onPress={onToggleTestMode} disabled={loading}>
             <MaterialCommunityIcons name={testModeEnabled ? 'toggle-switch' : 'toggle-switch-off-outline'} size={24} color={testModeEnabled ? '#991b1b' : '#475569'} />
             <View style={styles.testModeCopy}>
-              <Text style={styles.testModeTitle}>Test Mode: {testModeEnabled ? 'On' : 'Off'}</Text>
-              <Text style={styles.testModeHelp}>Allows a real rescue request outside the six normal service areas. It is not a simulation.</Text>
+              <Text style={styles.testModeTitle}>{Platform.OS === 'web' ? 'Testing Mode' : 'Test Mode'}: {testModeEnabled ? 'On' : 'Off'}</Text>
+              <Text style={styles.testModeHelp}>{Platform.OS === 'web' ? 'For authorized testing outside the six supported barangays. Rescue requests are real.' : 'Allows a real rescue request outside the six normal service areas. It is not a simulation.'}</Text>
             </View>
           </TouchableOpacity>
           <Text style={styles.requiredNote}>
