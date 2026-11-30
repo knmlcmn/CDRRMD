@@ -1220,6 +1220,15 @@ function buildLeafletHtml(
       var populationDensityAvailable = false;
       var thematicLayerKeys = ['populationDensity', 'floodHazard', 'rainOverlay', 'temperatureOverlay', 'humidityOverlay', 'windOverlay'];
 
+      function refreshLayerControlItem(key) {
+        if (!layerControl) return;
+        var controlContainer = layerControl.getContainer();
+        var item = controlContainer && controlContainer.querySelector('.layer-icon-item[data-key="' + key + '"]');
+        if (!item) return;
+        item.classList.toggle('layer-icon-on', Boolean(visibility[key]));
+        item.setAttribute('aria-pressed', Boolean(visibility[key]) ? 'true' : 'false');
+      }
+
       function renderLayerControl() {
         if (layerControl) map.removeControl(layerControl);
         layerControl = L.control({ position: 'topright' });
@@ -1359,6 +1368,12 @@ function buildLeafletHtml(
 
       function renderRescueData(nextData) {
         data = Object.assign({}, data, nextData || {});
+        if (nextData && typeof nextData.routeVisible === 'boolean' && visibility.route !== nextData.routeVisible) {
+          visibility.route = nextData.routeVisible;
+          setLayerVisible(routeLayer, visibility.route);
+          refreshLayerControlItem('route');
+          renderLegendControl();
+        }
         areaLayer.clearLayers();
         routeLayer.clearLayers();
         selectedAreaMarker = null;
@@ -1970,6 +1985,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       showAreas: true,
       requestStarted,
       routeCoordinates,
+      ...(Platform.OS === 'web' ? { routeVisible: requestStarted } : {}),
     },
   }) : null, [displayedMapAreas, requestStarted, routeCoordinates, selectedAreaId, userLocation]);
 

@@ -76,3 +76,22 @@ test('post-submit route loading is removed and the preserved map receives pre-su
   assert.match(screen, /type: 'rescue-map-update'/);
   assert.match(screen, /routeCoordinates/);
 });
+
+test('Resident Web automatically displays and clears the existing route layer', async () => {
+  const screen = await readFile(screenPath, 'utf8');
+  const mapUpdate = screen.slice(
+    screen.indexOf('const mapUpdateMessage'),
+    screen.indexOf('function applyProofImage'),
+  );
+  const mapRuntime = screen.slice(
+    screen.indexOf('function renderRescueData'),
+    screen.indexOf('var lastRescueUpdatePayload'),
+  );
+
+  assert.match(mapUpdate, /Platform\.OS === 'web' \? \{ routeVisible: requestStarted \} : \{\}/);
+  assert.match(mapRuntime, /typeof nextData\.routeVisible === 'boolean'/);
+  assert.match(mapRuntime, /setLayerVisible\(routeLayer, visibility\.route\)/);
+  assert.match(mapRuntime, /refreshLayerControlItem\('route'\)/);
+  assert.match(mapRuntime, /data\.routeCoordinates[\s\S]*\.addTo\(routeLayer\)/);
+  assert.match(screen, /setRequestStarted\(false\)[\s\S]*setRouteCoordinates\(\[\]\)/);
+});
