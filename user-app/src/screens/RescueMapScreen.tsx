@@ -241,6 +241,7 @@ function buildLeafletHtml(
     showAreas,
     requestStarted,
     routeCoordinates,
+    residentFriendlyLabels: Platform.OS === 'web',
     windDataUrl: `${apiBaseUrl}/weather/wind-field`,
     rainImpactUrl: `${apiBaseUrl}/flood-risk/calamba/rain-impact`,
     floodHazardUrl: `${apiBaseUrl}/flood-risk/calamba/barangays`,
@@ -380,7 +381,7 @@ function buildLeafletHtml(
               '<tr><td>Barangay</td><td>' + escapeHtml(area.barangay) + '</td></tr>' +
               '<tr><td>Location</td><td>' + escapeHtml(area.locationText) + '</td></tr>' +
               '<tr><td>Capacity</td><td>' + escapeHtml(area.capacity) + '</td></tr>' +
-              '<tr><td>Evacuees</td><td>' + escapeHtml(area.evacuees) + '</td></tr>' +
+              '<tr><td>' + (data.residentFriendlyLabels ? 'People currently there' : 'Evacuees') + '</td><td>' + escapeHtml(area.evacuees) + '</td></tr>' +
               '<tr><td>Status</td><td><span class="evac-status ' + (area.status === 'full' ? 'full' : 'available') + '">' + (area.status === 'full' ? 'Full' : 'Available') + '</span></td></tr>' +
             '</table>' +
           '</div>';
@@ -472,7 +473,7 @@ function buildLeafletHtml(
             rainSection =
             '<div class="legend-section-label" style="margin-top:' + ((floodOn || weatherOn) ? '6px' : '0') + '">' +
               '<span class="legend-section-dot" style="background:#22d3ee;"></span>' +
-              'Rain Accumulation' +
+              (data.residentFriendlyLabels ? 'Rainfall' : 'Rain Accumulation') +
             '</div>' +
             '<div class="row"><span class="swatch" style="background:#4b56be;"></span>Light</div>' +
             '<div class="row"><span class="swatch" style="background:#29ee8f;"></span>Moderate</div>' +
@@ -483,9 +484,9 @@ function buildLeafletHtml(
         var mapSymbolSection =
           '<div class="row"><span class="legend-map-icon" style="background:#16a34a"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-landmark.svg" /></span>CDRRMD Office</div>' +
           '<div class="row"><span class="legend-map-icon" style="background:#ef4444"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-user.svg" /></span>Your Location</div>' +
-          '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>Evacuation Area</div>' +
+          '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>' + (data.residentFriendlyLabels ? 'Evacuation Center' : 'Evacuation Area') + '</div>' +
           '<div class="row"><span class="legend-map-icon" style="background:#14b8a6"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>Selected Center</div>' +
-          '<div class="row"><span class="legend-map-line"></span>Rescue Route</div>';
+          '<div class="row"><span class="legend-map-line"></span>' + (data.residentFriendlyLabels ? 'Route to Evacuation Center' : 'Rescue Route') + '</div>';
 
         var noLayers = !Boolean(visibility.populationDensity) && !floodOn && !weatherOn && !rainOn;
         return (
@@ -1243,17 +1244,17 @@ function buildLeafletHtml(
           title.textContent = 'Map Layers';
           var grid = L.DomUtil.create('div', 'layer-icon-grid', panel);
           var definitions = [
-            { key: 'floodHazard', label: 'Flood Hazard', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"><path d="M2 15c3 0 3-3 6-3s3 3 6 3 3-3 6-3 3 3 4 3"/><path d="M2 20c3 0 3-3 6-3s3 3 6 3 3-3 6-3 3 3 4 3"/><path d="M5 10l4-5 3 3 3-4 4 6"/></svg>' },
-            { key: 'evacuationAreas', label: 'Evacuation Areas', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#10d9a0" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/></svg>' },
+            { key: 'floodHazard', label: data.residentFriendlyLabels ? 'Flood Risk Areas' : 'Flood Hazard', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"><path d="M2 15c3 0 3-3 6-3s3 3 6 3 3-3 6-3 3 3 4 3"/><path d="M2 20c3 0 3-3 6-3s3 3 6 3 3-3 6-3 3 3 4 3"/><path d="M5 10l4-5 3 3 3-4 4 6"/></svg>' },
+            { key: 'evacuationAreas', label: data.residentFriendlyLabels ? 'Evacuation Centers' : 'Evacuation Areas', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#10d9a0" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/></svg>' },
             { key: 'userMarker', label: 'Your Location', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>' },
-            { key: 'route', label: 'Rescue Route', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="1.8"><path d="M5 17h14l-1-5-2-3H8l-2 3-1 5z"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/><path d="M9 9V6h6"/></svg>' },
-            { key: 'rainOverlay', label: 'Rain Accumulation', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="1.8"><path d="M7 18h11a4 4 0 0 0 .5-8 7 7 0 0 0-13-1.5A5 5 0 0 0 7 18z"/></svg>' },
+            { key: 'route', label: data.residentFriendlyLabels ? 'Route to Evacuation Center' : 'Rescue Route', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="1.8"><path d="M5 17h14l-1-5-2-3H8l-2 3-1 5z"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/><path d="M9 9V6h6"/></svg>' },
+            { key: 'rainOverlay', label: data.residentFriendlyLabels ? 'Rainfall' : 'Rain Accumulation', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="1.8"><path d="M7 18h11a4 4 0 0 0 .5-8 7 7 0 0 0-13-1.5A5 5 0 0 0 7 18z"/></svg>' },
             { key: 'temperatureOverlay', label: 'Temperature', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="1.8"><path d="M10 14.8V5a2 2 0 1 1 4 0v9.8a4 4 0 1 1-4 0z"/><path d="M12 11v6"/></svg>' },
-            { key: 'humidityOverlay', label: 'Relative Humidity', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8"><path d="M12 2.5S5.5 9.5 5.5 15a6.5 6.5 0 0 0 13 0C18.5 9.5 12 2.5 12 2.5z"/></svg>' },
+            { key: 'humidityOverlay', label: data.residentFriendlyLabels ? 'Humidity' : 'Relative Humidity', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8"><path d="M12 2.5S5.5 9.5 5.5 15a6.5 6.5 0 0 0 13 0C18.5 9.5 12 2.5 12 2.5z"/></svg>' },
             { key: 'windOverlay', label: 'Wind Forecast', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h8"/></svg>' },
           ];
           if (populationDensityAvailable) {
-            definitions.unshift({ key: 'populationDensity', label: 'Population Density', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8"><rect x="4" y="4" width="5" height="5" rx="1"/><rect x="15" y="4" width="5" height="5" rx="1"/><rect x="4" y="15" width="5" height="5" rx="1"/><rect x="15" y="15" width="5" height="5" rx="1"/><path d="M9 6.5h6M6.5 9v6M17.5 9v6M9 17.5h6" stroke-dasharray="2 2"/></svg>' });
+            definitions.unshift({ key: 'populationDensity', label: data.residentFriendlyLabels ? 'Population by Area' : 'Population Density', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8"><rect x="4" y="4" width="5" height="5" rx="1"/><rect x="15" y="4" width="5" height="5" rx="1"/><rect x="4" y="15" width="5" height="5" rx="1"/><rect x="15" y="15" width="5" height="5" rx="1"/><path d="M9 6.5h6M6.5 9v6M17.5 9v6M9 17.5h6" stroke-dasharray="2 2"/></svg>' });
           }
           function refreshLayerTiles() {
             grid.querySelectorAll('.layer-icon-item').forEach(function(item) {
@@ -1698,7 +1699,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         endPerformanceStage(totalMarker, { success: false, outcome: 'cancelled', attemptNumber });
         return;
       }
-      showNotice('Capacity unavailable', 'Unable to verify current evacuation capacity. Please check your connection and try again.');
+      showNotice(Platform.OS === 'web' ? 'Evacuation centers could not be checked' : 'Capacity unavailable', Platform.OS === 'web' ? 'Please check your connection and try again.' : 'Unable to verify current evacuation capacity. Please check your connection and try again.');
       setRoutingRecommendation(false);
       lifecycle.finish();
       endPerformanceStage(totalMarker, { success: false, attemptNumber });
@@ -1707,7 +1708,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     if (!isCurrent()) return;
     if (!reportBarangay) {
       showNotice(
-        'Barangay unavailable',
+        Platform.OS === 'web' ? 'Location could not be confirmed' : 'Barangay unavailable',
         barangayValidationStatus === 422
           ? 'Your current GPS is outside the six supported barangays.'
           : barangayValidationStatus === 426
@@ -1727,7 +1728,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       Math.max(latestAreas.length, 1),
     );
     if (eligibleCandidates.length === 0) {
-      showNotice('No verified evacuation destination', 'No active center in the six supported barangays currently has verified coordinates and available capacity. Road reachability does not establish flood safety; operational suitability must be reviewed.');
+      showNotice(Platform.OS === 'web' ? 'No available evacuation center nearby' : 'No verified evacuation destination', Platform.OS === 'web' ? 'No supported evacuation center currently has enough available space.' : 'No active center in the six supported barangays currently has verified coordinates and available capacity. Road reachability does not establish flood safety; operational suitability must be reviewed.');
       setRoutingRecommendation(false);
       lifecycle.finish();
       endPerformanceStage(totalMarker, { success: false, candidateCount: latestAreas.length, attemptNumber });
@@ -2156,9 +2157,14 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       const destinationAdvisory = createdReport?.evacuation_selection_advisory
         ? ` ${String(createdReport.evacuation_selection_advisory)}`
         : '';
-      showNotice('Request submitted', `${hasVerifiedAlertProof
-        ? 'Your rescue request has been submitted using the official water-level alert as verification.'
-        : 'Your rescue request has been submitted with image proof.'}${destinationAdvisory}`);
+      showNotice(
+        Platform.OS === 'web' ? 'Rescue request sent' : 'Request submitted',
+        Platform.OS === 'web'
+          ? `${hasVerifiedAlertProof ? 'Your flood warning was used to confirm the request. No photo was needed.' : 'Your rescue request and photo were sent.'}${destinationAdvisory}`
+          : `${hasVerifiedAlertProof
+            ? 'Your rescue request has been submitted using the official water-level alert as verification.'
+            : 'Your rescue request has been submitted with image proof.'}${destinationAdvisory}`,
+      );
     } catch (err: any) {
       const status = Number(err?.response?.status || 0);
       const errorCode = String(err?.response?.data?.code || '');
@@ -2170,8 +2176,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           if (replacementPlan) {
             applyRoadPlan(replacementPlan);
             showNotice(
-              'Evacuation route updated',
-              `The previous center became unavailable. The shortest reachable road route is now to ${replacementPlan.area.name}. Please review and submit again.`,
+              Platform.OS === 'web' ? 'Evacuation center changed' : 'Evacuation route updated',
+              Platform.OS === 'web'
+                ? `${replacementPlan.area.name} is now the closest available center with a usable road route. Please review it and send your request again.`
+                : `The previous center became unavailable. The shortest reachable road route is now to ${replacementPlan.area.name}. Please review and submit again.`,
             );
           } else {
             setSelectedAreaId(null);
@@ -2202,6 +2210,13 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   }
 
   function statusLabel(status: RescueRecord['status']) {
+    if (Platform.OS === 'web') {
+      if (status === 'Pending') return 'Waiting for review';
+      if (status === 'Accepted') return 'A rescue team has been assigned';
+      if (status === 'In Progress') return 'Rescue in progress';
+      if (status === 'Resolved') return 'Completed';
+      if (status === 'Declined') return 'Request could not be accepted';
+    }
     return status;
   }
 
@@ -2271,7 +2286,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             <View style={st.submittedRouteHeader}>
               <MaterialCommunityIcons name="map-marker-path" size={22} color="#15803d" />
               <View style={st.submittedRouteHeaderCopy}>
-                <Text style={st.submittedRouteTitle}>Suggested evacuation route</Text>
+                <Text style={st.submittedRouteTitle}>{Platform.OS === 'web' ? 'Route to Evacuation Center' : 'Suggested evacuation route'}</Text>
                 <Text style={st.submittedRouteDestination}>{webPreSubmissionRoute.name}</Text>
               </View>
             </View>
@@ -2284,20 +2299,20 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             {webRouteReady ? (
               <View style={st.submittedRouteMetrics}>
                 <View style={st.submittedRouteMetric}>
-                  <Text style={st.submittedRouteMetricLabel}>Road distance</Text>
+                  <Text style={st.submittedRouteMetricLabel}>{Platform.OS === 'web' ? 'Travel distance to center' : 'Road distance'}</Text>
                   <Text style={st.submittedRouteMetricValue}>
                     {routeDistanceKm === null ? '-' : `${routeDistanceKm.toFixed(2)} km`}
                   </Text>
                 </View>
                 <View style={st.submittedRouteMetric}>
-                  <Text style={st.submittedRouteMetricLabel}>Estimated travel time</Text>
+                  <Text style={st.submittedRouteMetricLabel}>{Platform.OS === 'web' ? 'Estimated travel time to center' : 'Estimated travel time'}</Text>
                   <Text style={st.submittedRouteMetricValue}>{routeEtaText || '-'}</Text>
                 </View>
               </View>
             ) : null}
             {webRouteUnavailable ? (
               <Text style={st.submittedRouteError}>
-                The evacuation center was identified, but its suggested road route could not be loaded. You can still provide proof and submit the rescue request.
+                {Platform.OS === 'web' ? 'The evacuation center was found, but the road route could not be loaded. You can still add a photo and send the rescue request.' : 'The evacuation center was identified, but its suggested road route could not be loaded. You can still provide proof and submit the rescue request.'}
               </Text>
             ) : null}
             <Text style={st.submittedRouteDisclaimer}>
@@ -2318,7 +2333,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               {!isAlertVerifiedRequest ? (
                 <TouchableOpacity style={[st.uploadBtn, isSmall && st.fullWidthButton]} activeOpacity={0.88} onPress={handleUploadProof}>
                   <MaterialCommunityIcons name="camera" size={17} color="#fff" />
-                  <Text style={st.uploadBtnText}>Send Proof</Text>
+                  <Text style={st.uploadBtnText}>{Platform.OS === 'web' ? 'Add Photo' : 'Send Proof'}</Text>
                 </TouchableOpacity>
               ) : null}
               <View style={[
@@ -2336,14 +2351,14 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                   disabled={submitDisabled}
                   onPress={() => { void handleSubmitRescue(); }}
                 >
-                  {submitting ? <ActivityIndicator color="#fff" /> : <Text style={st.submitBtnText}>Submit</Text>}
+                  {submitting ? <ActivityIndicator color="#fff" /> : <Text style={st.submitBtnText}>{Platform.OS === 'web' ? 'Send Rescue Request' : 'Submit'}</Text>}
                 </TouchableOpacity>
               </View>
             </View>
             <View style={[st.peopleSelector, isSmall && st.stackOnSmall]}>
               <View style={st.peopleSelectorCopy}>
-                <Text style={st.peopleSelectorLabel}>People needing rescue</Text>
-                <Text style={st.peopleSelectorHint}>This number will be transported to the evacuation site.</Text>
+                <Text style={st.peopleSelectorLabel}>{Platform.OS === 'web' ? 'People who need help' : 'People needing rescue'}</Text>
+                <Text style={st.peopleSelectorHint}>{Platform.OS === 'web' ? 'Enter how many people need transport to an evacuation center.' : 'This number will be transported to the evacuation site.'}</Text>
               </View>
               <View style={st.peopleSelectorControls}>
                 <TouchableOpacity
@@ -2369,7 +2384,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               style={st.notesInput}
               value={rescueNotes}
               onChangeText={setRescueNotes}
-              placeholder="Add notes (optional) — describe your situation, number of people, injuries, etc."
+              placeholder={Platform.OS === 'web' ? 'Add details, such as injuries or help you need (optional)' : 'Add notes (optional) — describe your situation, number of people, injuries, etc.'}
               placeholderTextColor="#94a3b8"
               multiline
               numberOfLines={3}
@@ -2377,8 +2392,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               maxLength={500}
             />
             <Text style={st.areaCountText}>{Number.isInteger(floodAlertNotificationId)
-              ? 'The official water-level alert serves as verification. No image upload is required.'
-              : 'Image proof is required before submitting.'}</Text>
+              ? Platform.OS === 'web' ? 'Your flood warning confirms this request. No photo is needed.' : 'The official water-level alert serves as verification. No image upload is required.'
+              : Platform.OS === 'web' ? 'Add a photo before sending your request.' : 'Image proof is required before submitting.'}</Text>
           </KeyboardAvoidingView>
         ) : null}
 
@@ -2408,15 +2423,15 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               }}
             >
               <Text style={st.actionText}>
-                {!locationVerified ? 'Verifying Location...' : routingRecommendation ? 'Finding Road Route...' : 'Send Rescue Request'}
+                {!locationVerified ? 'Verifying Location...' : routingRecommendation ? Platform.OS === 'web' ? 'Finding a Route...' : 'Finding Road Route...' : Platform.OS === 'web' ? 'Request Rescue' : 'Send Rescue Request'}
               </Text>
             </TouchableOpacity>
           </View> : null}
 
           {requestStarted ? (
             <>
-              <Text style={st.areaSectionTitle}>Nearest Evacuation Center</Text>
-              <Text style={st.areaCountText}>The shortest reachable route is assigned automatically and cannot be changed.</Text>
+              <Text style={st.areaSectionTitle}>{Platform.OS === 'web' ? 'Evacuation Center' : 'Nearest Evacuation Center'}</Text>
+              <Text style={st.areaCountText}>{Platform.OS === 'web' ? 'The closest available center with a usable road route is selected automatically.' : 'The shortest reachable route is assigned automatically and cannot be changed.'}</Text>
 
               {selectedArea ? (
                 <View style={[st.areaCard, st.areaCardSelected]}>
@@ -2425,26 +2440,26 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                     <Text style={st.areaName}>{selectedArea.name}</Text>
                     <Text style={st.areaMetaLabel}>Barangay:</Text>
                     <Text style={st.areaAddr}>{selectedArea.barangay}</Text>
-                    <Text style={st.areaMetaLabel}>Place Type:</Text>
+                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Type of place:' : 'Place Type:'}</Text>
                     <Text style={st.areaAddr}>{selectedArea.placeType}</Text>
-                    <Text style={st.areaMetaLabel}>Exact Location:</Text>
+                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Address:' : 'Exact Location:'}</Text>
                     <Text style={st.areaAddr}>{selectedArea.locationText}</Text>
                     <Text style={st.areaMetaLabel}>Capacity:</Text>
                     <Text style={st.areaAddr}>{selectedArea.capacity}</Text>
-                    <Text style={st.areaMetaLabel}>Evacuees:</Text>
+                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'People currently there:' : 'Evacuees:'}</Text>
                     <Text style={st.areaAddr}>{selectedArea.evacuees}</Text>
                     <Text style={st.areaMetaLabel}>Status:</Text>
                     <Text style={[st.areaStatus, isAreaFull(selectedArea) ? st.areaStatusFull : st.areaStatusAvailable]}>
                       {isAreaFull(selectedArea) ? 'Full' : 'Available'}
                     </Text>
-                    <Text style={st.areaMetaLabel}>Route Distance:</Text>
+                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Travel distance to center:' : 'Route Distance:'}</Text>
                     <Text style={st.areaAddr}>{routeDistanceKm ? `${routeDistanceKm.toFixed(2)} km` : 'Calculating...'}</Text>
-                    <Text style={st.areaMetaLabel}>ETA:</Text>
+                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Estimated travel time to center:' : 'ETA:'}</Text>
                     <Text style={st.areaAddr}>{routeEtaText || 'Calculating...'}</Text>
-                    <Text style={st.areaMetaLabel}>Route Type:</Text>
+                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Road route:' : 'Route Type:'}</Text>
                     <Text style={st.areaAddr}>{routeSource === 'osrm'
-                      ? Platform.OS === 'web' ? 'Suggested evacuation route' : 'Verified driving route'
-                      : 'Verifying road access...'}</Text>
+                      ? Platform.OS === 'web' ? 'Road route confirmed' : 'Verified driving route'
+                      : Platform.OS === 'web' ? 'Checking the road route...' : 'Verifying road access...'}</Text>
                   </View>
                 </View>
               ) : (
@@ -2477,21 +2492,21 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                   <Text style={st.areaName}>{record.report_code || `RPT-${String(record.id).padStart(6, '0')}`}</Text>
                   <Text style={st.areaMetaLabel}>Status:</Text>
                   <Text style={st.areaAddr}>{statusLabel(record.status)}</Text>
-                  <Text style={st.areaMetaLabel}>Submitted:</Text>
+                  <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Requested on:' : 'Submitted:'}</Text>
                   <Text style={st.areaAddr}>{new Date(record.created_at).toLocaleString()}</Text>
                   {record.assigned_team ? (
                     <>
-                      <Text style={st.areaMetaLabel}>Assigned Team:</Text>
+                      <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Rescue team:' : 'Assigned Team:'}</Text>
                       <Text style={st.areaAddr}>{record.assigned_team}</Text>
                     </>
                   ) : null}
                   {record.status === 'Declined' && record.decline_explanation ? (
                     <>
-                      <Text style={st.areaMetaLabel}>Decline Reason:</Text>
+                      <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Why it could not be accepted:' : 'Decline Reason:'}</Text>
                       <Text style={st.areaAddr}>{record.decline_explanation}</Text>
                     </>
                   ) : null}
-                  <Text style={st.areaBestTag}>Tap to open full status tracker</Text>
+                  <Text style={st.areaBestTag}>{Platform.OS === 'web' ? 'Open request details and live updates' : 'Tap to open full status tracker'}</Text>
                 </View>
               </TouchableOpacity>
             ))

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -130,7 +131,10 @@ export default function ReportFloodScreen() {
       });
 
       const createdCode = response.data?.report_code || reportId;
-      showNotice('Flood report submitted', `Report ID ${createdCode}`);
+      showNotice(
+        Platform.OS === 'web' ? 'Flood report sent' : 'Flood report submitted',
+        Platform.OS === 'web' ? `Your report number is ${createdCode}.` : `Report ID ${createdCode}`,
+      );
       setFloodType('');
       setWaterLevel('');
       setArePeopleTrapped('');
@@ -160,10 +164,10 @@ export default function ReportFloodScreen() {
 
       <ScrollView contentContainerStyle={[st.content, { paddingHorizontal: horizontalPadding }]}>
         <Text style={st.pageTitle}>Flood Report</Text>
-        <Text style={st.reportId}>Report ID: {reportId}</Text>
+        <Text style={st.reportId}>{Platform.OS === 'web' ? 'Report number' : 'Report ID'}: {reportId}</Text>
 
         <View style={st.card}>
-          <Text style={st.sectionTitle}>Reporter Information</Text>
+          <Text style={st.sectionTitle}>{Platform.OS === 'web' ? 'Your Information' : 'Reporter Information'}</Text>
           <View style={st.infoRow}>
             <MaterialCommunityIcons name="account-outline" size={18} color="#64748b" />
             <Text style={st.infoText}>
@@ -185,18 +189,18 @@ export default function ReportFloodScreen() {
             />
           </View>
           <TouchableOpacity style={st.secondaryBtn} onPress={useDeviceLocation} disabled={locating}>
-            {locating ? <ActivityIndicator color={editorial.accent} /> : <Text style={st.secondaryBtnText}>Use Device Location</Text>}
+            {locating ? <ActivityIndicator color={editorial.accent} /> : <Text style={st.secondaryBtnText}>{Platform.OS === 'web' ? 'Use My Location' : 'Use Device Location'}</Text>}
           </TouchableOpacity>
 
           <TouchableOpacity style={[st.secondaryBtn, { marginTop: 8 }]} onPress={takeProofImage}>
             <MaterialCommunityIcons name="camera" size={16} color={editorial.accent} />
-            <Text style={st.secondaryBtnText}>Send Proof</Text>
+            <Text style={st.secondaryBtnText}>{Platform.OS === 'web' ? 'Add Photo' : 'Send Proof'}</Text>
           </TouchableOpacity>
           {imageUri ? <Image source={{ uri: imageUri }} style={st.previewImage} /> : null}
         </View>
 
         <View style={st.card}>
-          <Text style={st.sectionTitle}>Incident Details</Text>
+          <Text style={st.sectionTitle}>{Platform.OS === 'web' ? 'Flood Details' : 'Incident Details'}</Text>
 
           <Text style={st.fieldLabel}>Flood Type</Text>
           <View style={st.chipWrap}>
@@ -259,7 +263,7 @@ export default function ReportFloodScreen() {
             />
           </View>
 
-          <Text style={[st.sectionTitle, { marginTop: 8 }]}>Additional Notes</Text>
+          <Text style={[st.sectionTitle, { marginTop: 8 }]}>{Platform.OS === 'web' ? 'More Details' : 'Additional Notes'}</Text>
           <TextInput
             style={st.notesInput}
             value={notes}
@@ -272,7 +276,7 @@ export default function ReportFloodScreen() {
         </View>
 
         <TouchableOpacity style={st.submitBtn} onPress={submitReport} disabled={submitting}>
-          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={st.submitBtnText}>Submit Report</Text>}
+          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={st.submitBtnText}>{Platform.OS === 'web' ? 'Send Flood Report' : 'Submit Report'}</Text>}
         </TouchableOpacity>
       </ScrollView>
     </View>

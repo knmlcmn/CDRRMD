@@ -19,9 +19,10 @@ const mobileRuntimeSource = readFileSync(localPath('../src/utils/populationDensi
 test('Operations Map replaces the boundary tile with feature-gated Population Density in first position', () => {
   for (const source of [adminMapSource, residentMapSource]) {
     assert.doesNotMatch(source, /key:\s*'boundary',\s*label:\s*'Calamba Boundary'/);
-    assert.match(source, /definitions\.unshift\(\{ key: 'populationDensity', label: 'Population Density'/);
     assert.match(source, /populationDensityAvailable/);
   }
+  assert.match(adminMapSource, /definitions\.unshift\(\{ key: 'populationDensity', label: 'Population Density'/);
+  assert.match(residentMapSource, /definitions\.unshift\(\{ key: 'populationDensity', label: data\.residentFriendlyLabels \? 'Population by Area' : 'Population Density'/);
   assert.doesNotMatch(populationRuntimeSource, /addPopulationControl|button\.textContent = 'Population Density'/);
 });
 

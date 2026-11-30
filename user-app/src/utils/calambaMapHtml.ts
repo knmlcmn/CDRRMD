@@ -28,6 +28,7 @@ export function buildCalambaMapHtml(
   responderKind: 'barangay' | 'cddrmd' | 'generic' = 'generic',
   userLocation: Coordinate | null = null,
   designatedEvacuationAreaId: number | null = null,
+  residentFriendlyLabels = false,
 ) {
   const payload = JSON.stringify({
     areas,
@@ -45,6 +46,7 @@ export function buildCalambaMapHtml(
     responderKind,
     userLocation,
     designatedEvacuationAreaId,
+    residentFriendlyLabels,
     boundaryGeoJson: {
       type: 'FeatureCollection',
       features: [
@@ -800,11 +802,11 @@ export function buildCalambaMapHtml(
 
         var mapSymbolSection =
           '<div class="row"><span class="legend-map-icon" style="background:#16a34a"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-landmark.svg" /></span>CDRRMD Office</div>' +
-          '<div class="row"><span class="legend-map-icon" style="background:#dc2626"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-user.svg" /></span>Resident Incident</div>' +
-          '<div class="row"><span class="legend-map-icon" style="background:#2563eb"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-shield.svg" /></span>Barangay Responder</div>' +
-          '<div class="row"><span class="legend-map-icon" style="background:#ea580c"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>CDRRMD Responder</div>' +
-          '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>Evacuation Area</div>' +
-          '<div class="row"><span class="legend-map-line"></span>Responder Route</div>';
+          '<div class="row"><span class="legend-map-icon" style="background:#dc2626"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-user.svg" /></span>' + (payload.residentFriendlyLabels ? 'Your Rescue Location' : 'Resident Incident') + '</div>' +
+          '<div class="row"><span class="legend-map-icon" style="background:#2563eb"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-shield.svg" /></span>' + (payload.residentFriendlyLabels ? 'Barangay Rescue Team' : 'Barangay Responder') + '</div>' +
+          '<div class="row"><span class="legend-map-icon" style="background:#ea580c"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>' + (payload.residentFriendlyLabels ? 'CDRRMD Rescue Team' : 'CDRRMD Responder') + '</div>' +
+          '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>' + (payload.residentFriendlyLabels ? 'Evacuation Center' : 'Evacuation Area') + '</div>' +
+          '<div class="row"><span class="legend-map-line"></span>' + (payload.residentFriendlyLabels ? (payload.pickedUp ? 'Route to Evacuation Center' : 'Rescue Team Route') : 'Responder Route') + '</div>';
 
         var noLayers = !Boolean(visibility.populationDensity) && !floodOn && !weatherOn;
 
@@ -1332,7 +1334,7 @@ export function buildCalambaMapHtml(
         if (!payload.pickedUp && payload.incidentLocation && inCalamba(Number(payload.incidentLocation.latitude), Number(payload.incidentLocation.longitude))) {
           if (extendInitialBounds) fitBounds.extend([payload.incidentLocation.latitude, payload.incidentLocation.longitude]);
           L.marker([payload.incidentLocation.latitude, payload.incidentLocation.longitude], { icon: residentPinIcon, zIndexOffset: 1000 })
-            .addTo(responderRouteLayer).bindPopup('<strong>Resident location</strong><br/>' + (payload.selectedReportCode || 'Rescue report'));
+            .addTo(responderRouteLayer).bindPopup('<strong>' + (payload.residentFriendlyLabels ? 'Your rescue location' : 'Resident location') + '</strong><br/>' + (payload.selectedReportCode || 'Rescue report'));
         }
         if (payload.responderLocation && inCalamba(Number(payload.responderLocation.latitude), Number(payload.responderLocation.longitude))) {
           if (extendInitialBounds) fitBounds.extend([payload.responderLocation.latitude, payload.responderLocation.longitude]);
@@ -1352,7 +1354,7 @@ export function buildCalambaMapHtml(
             : mapPersonIcon(responderIconName, responderColor, 24);
           L.marker([payload.responderLocation.latitude, payload.responderLocation.longitude], { icon: responderIcon, zIndexOffset: 1100 })
             .addTo(responderRouteLayer).bindPopup(payload.pickedUp
-            ? '<strong>Responder and resident together</strong><br/>En route to the evacuation center'
+            ? '<strong>' + (payload.residentFriendlyLabels ? 'You and the rescue team' : 'Responder and resident together') + '</strong><br/>Traveling to the evacuation center'
             : '<strong>' + String(payload.responderLabel || 'Closest responder base').replace(/[&<>"']/g, function(char) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]; }) + '</strong>');
         }
         if (payload.userLocation && Number.isFinite(Number(payload.userLocation.latitude)) && Number.isFinite(Number(payload.userLocation.longitude))) {
@@ -1400,7 +1402,7 @@ export function buildCalambaMapHtml(
               '<strong>' + area.name + '</strong><br/>' +
               area.barangay + '<br/>' +
               'Capacity: ' + area.capacity + '<br/>' +
-              'Evacuees: ' + area.evacuees + '<br/>' +
+              (payload.residentFriendlyLabels ? 'People currently there: ' : 'Evacuees: ') + area.evacuees + '<br/>' +
               'Status: ' + (area.evacuation_status === 'full' ? 'Full' : (area.evacuation_status === 'nearly_full' ? 'Nearly Full' : 'Available'))
             );
         });
