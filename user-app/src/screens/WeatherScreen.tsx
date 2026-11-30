@@ -74,6 +74,15 @@ function formatDay(value: string) {
   return new Date(value).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+function forecastCondition(code?: number) {
+  const kind = weatherIconFromCode(code);
+  if (kind === 'thunder') return 'Thunderstorms possible';
+  if (kind === 'rainy') return 'Rain is possible';
+  if (kind === 'sunny') return 'Mostly clear';
+  if (kind === 'cloudy') return 'Cloudy conditions possible';
+  return 'Mixed clouds possible';
+}
+
 export default function WeatherScreen() {
   const isFocused = useIsFocused();
   const { uiScale: scale, horizontalPadding, isWebDesktop } = useResponsiveLayout();
@@ -126,10 +135,10 @@ export default function WeatherScreen() {
       return {
         key: `${time}-${index}`,
         timeLabel: formatHour(time),
-        condition: getWeatherVisualByCode(code).condition,
+        condition: forecastCondition(code),
         artworkName: weatherIconFromCode(code),
-        windLabel: `Wind ${wind ?? '--'} km/h`,
-        rainLabel: `Rain ${rain ?? '--'} mm`,
+        windLabel: `Wind estimate ${wind ?? '--'} km/h`,
+        rainLabel: `Rain estimate ${rain ?? '--'} mm`,
       };
     });
   }, [data?.hourly]);
@@ -205,7 +214,7 @@ export default function WeatherScreen() {
             style={[st.heroForeground, { paddingHorizontal: 13 * scale, paddingTop: 13 * scale }]}
           >
             <View style={st.heroCopy}>
-              <Text style={[st.heroTitle, { fontSize: 12 * scale, lineHeight: 14 * scale }]}>Weather</Text>
+              <Text style={[st.heroTitle, { fontSize: 12 * scale, lineHeight: 14 * scale }]}>Current Weather Estimate</Text>
               <Text style={[st.heroLocation, { fontSize: 7 * scale, marginTop: 2 * scale }]}>Calamba City, Laguna</Text>
               <Text style={[st.heroTemp, { fontSize: 27 * scale, lineHeight: 32 * scale, marginTop: 7 * scale }]}>
                 {currentTemperature ?? '--'}°C
@@ -230,7 +239,7 @@ export default function WeatherScreen() {
           maxWidth: pageMaxWidth,
           paddingBottom: 72 * scale,
         }]}>
-          <Text style={[st.sectionTitle, { fontSize: 10 * scale, marginTop: 6 * scale, marginBottom: 4 * scale }]}>Current Conditions</Text>
+          <Text style={[st.sectionTitle, { fontSize: 10 * scale, marginTop: 6 * scale, marginBottom: 4 * scale }]}>Current Estimates</Text>
           <View style={[st.adviceCard, { marginHorizontal: 8 * scale, padding: 10 * scale, borderRadius: 8 * scale }]}>
             <Text style={[st.adviceText, { fontSize: 7 * scale, lineHeight: 10 * scale }]}>
               {weatherAdvice(activeWeatherCode, currentTemperature)}
@@ -259,7 +268,7 @@ export default function WeatherScreen() {
 
           {hourlyRows.length > 0 ? (
             <>
-              <Text style={[st.sectionTitle, { fontSize: 10 * scale, marginTop: 9 * scale, marginBottom: 4 * scale }]}>Hourly Wind and Rain</Text>
+              <Text style={[st.sectionTitle, { fontSize: 10 * scale, marginTop: 9 * scale, marginBottom: 4 * scale }]}>Hourly Forecast</Text>
               <FlatList
                 horizontal
                 data={hourlyRows}
@@ -292,13 +301,14 @@ export default function WeatherScreen() {
                   <View style={[st.dayCopy, { marginLeft: 7 * scale }]}>
                     <Text style={[st.dayTitle, { fontSize: 8 * scale }]}>{formatDay(day.day)}</Text>
                     <Text style={[st.dayDetail, { fontSize: 6 * scale }]} numberOfLines={1}>
-                      {getWeatherVisualByCode(day.code).condition} · Wind {day.wind ?? '--'} km/h · Rain {day.rain ?? '--'} mm
+                      {forecastCondition(day.code)} · Wind estimate {day.wind ?? '--'} km/h · Rain estimate {day.rain ?? '--'} mm
                     </Text>
                   </View>
                 </View>
               ))}
             </>
           ) : null}
+          <Text style={[st.forecastDisclaimer, { fontSize: 6 * scale, lineHeight: 9 * scale, marginHorizontal: 8 * scale, marginTop: 7 * scale }]}>Open-Meteo estimates may change. Check PAGASA for official weather advisories and warnings.</Text>
         </View>
       </ScrollView>
     </View>
@@ -342,4 +352,5 @@ const st = StyleSheet.create({
   dayCopy: { flex: 1, minWidth: 0 },
   dayTitle: { color: '#181818', fontWeight: '700' },
   dayDetail: { color: '#585858' },
+  forecastDisclaimer: { color: '#64748b', fontWeight: '600' },
 });

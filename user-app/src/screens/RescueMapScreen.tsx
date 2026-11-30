@@ -309,7 +309,7 @@ function buildLeafletHtml(
       .evac-status{border-radius:999px;display:inline-block;font-size:8px;font-weight:800;padding:1px 4px}
       .evac-status.available{background:#dcfce7;color:#166534}
       .evac-status.full{background:#fee2e2;color:#991b1b}
-      .map-rain-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:429}.map-wind-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:430}.forecast-timebar{backdrop-filter:blur(9px);background:rgba(7,17,24,.94);border:1px solid rgba(148,163,184,.35);border-radius:18px;bottom:10px;box-shadow:0 5px 18px rgba(0,0,0,.38);color:#fff;display:none;left:50%;max-width:calc(100% - 16px);padding:8px 10px 7px;pointer-events:auto;position:absolute;transform:translateX(-50%);width:calc(100% - 16px);z-index:700}.forecast-time-track{position:relative}.forecast-time-labels{display:flex;justify-content:space-between;margin:0 5px 3px}.forecast-time-label{color:#f8fafc;font:700 10px/1.1 Arial,sans-serif;text-align:center}.forecast-time-date{color:#cbd5e1;display:block;font:8px/1 Arial,sans-serif}.forecast-time-range{appearance:none;background:repeating-linear-gradient(90deg,rgba(203,213,225,.7) 0 1px,transparent 1px 9px);border:0;display:block;height:26px;margin:0;outline:none;width:100%}.forecast-time-range::-webkit-slider-thumb{appearance:none;background:#f97316;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(249,115,22,.3);cursor:grab;height:17px;width:5px}.forecast-time-range::-moz-range-thumb{background:#f97316;border:2px solid #fff;border-radius:50%;cursor:grab;height:17px;width:5px}.forecast-time-summary{color:#dbeafe;font:700 9px/1.3 Arial,sans-serif;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap}
+      .map-rain-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:429}.map-wind-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:430}.forecast-timebar{backdrop-filter:blur(9px);background:rgba(7,17,24,.94);border:1px solid rgba(148,163,184,.35);border-radius:18px;bottom:10px;box-shadow:0 5px 18px rgba(0,0,0,.38);color:#fff;display:none;left:50%;max-width:calc(100% - 16px);padding:8px 10px 7px;pointer-events:auto;position:absolute;transform:translateX(-50%);width:calc(100% - 16px);z-index:700}.forecast-time-track{position:relative}.forecast-time-labels{display:flex;justify-content:space-between;margin:0 5px 3px}.forecast-time-label{color:#f8fafc;font:700 10px/1.1 Arial,sans-serif;text-align:center}.forecast-time-date{color:#cbd5e1;display:block;font:8px/1 Arial,sans-serif}.forecast-time-range{appearance:none;background:repeating-linear-gradient(90deg,rgba(203,213,225,.7) 0 1px,transparent 1px 9px);border:0;display:block;height:26px;margin:0;outline:none;width:100%}.forecast-time-range::-webkit-slider-thumb{appearance:none;background:#f97316;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(249,115,22,.3);cursor:grab;height:17px;width:5px}.forecast-time-range::-moz-range-thumb{background:#f97316;border:2px solid #fff;border-radius:50%;cursor:grab;height:17px;width:5px}.forecast-time-summary{color:#dbeafe;font:700 9px/1.3 Arial,sans-serif;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap}.forecast-disclaimer{color:#cbd5e1;font:600 8px/1.25 Arial,sans-serif;margin-top:3px;text-align:center}
       @media (max-width:420px){.forecast-timebar{bottom:6px;padding:6px 7px}.forecast-time-label{font-size:9px}.forecast-time-date{font-size:7px}.leaflet-control-zoom a{height:28px!important;line-height:28px!important;width:28px!important}.layer-control{width:232px}.layer-control-button{font-size:11px;height:32px;min-width:84px;padding:0 9px}.layer-control-panel{border-radius:10px;padding:8px 7px 7px;top:37px;width:min(232px,calc(100vw - 14px))}.layer-control-title{font-size:8.5px;margin-bottom:5px;padding-bottom:4px}.layer-icon-grid{gap:4px}.layer-icon-item{border-radius:8px;gap:3px;min-height:54px;padding:5px 2px}.layer-icon-svg{height:23px;width:23px}.layer-icon-label{font-size:9.25px;font-weight:650;line-height:1.14}.map-legend{box-sizing:border-box;max-height:min(58vh,calc(100vh - 88px));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:6px 7px;pointer-events:auto;scrollbar-width:thin;width:min(168px,calc(100vw - 84px))}.map-legend .title{font-size:9px;margin-bottom:2px}.map-legend .row{font-size:8.5px;gap:3px;line-height:1.08;margin:1px 0;min-height:14px}.legend-map-icon{border-width:1px;height:14px;width:14px}.legend-map-icon img{height:8px;width:8px}.legend-map-line{border-top-width:2px;width:14px}.legend-map-boundary{height:9px;width:14px}.legend-section-label{font-size:8px;gap:3px;margin-top:4px;padding-top:3px}.map-legend .updated{font-size:8px;margin-top:2px}}
     </style>
   </head>
@@ -758,7 +758,7 @@ function buildLeafletHtml(
         if(range)range.value=String(Number(String(weatherTimeframe).slice(5))||0);
         forecastTimebar.querySelectorAll('.forecast-time-label').forEach(function(label){var dayOffset=Number(label.dataset.dayOffset||0);var dayFrame=weatherTimelineData&&weatherTimelineData.frames?weatherTimelineData.frames['hour_'+(dayOffset*24)]:null;label.innerHTML=dayFrame?String(dayFrame.label)+'<span class="forecast-time-date">'+String(dayFrame.dateLabel)+'</span>':'Day '+(dayOffset+1);});
         var summary=forecastTimebar.querySelector('.forecast-time-summary');
-        if(summary)summary.textContent=!frame?'Loading Open-Meteo forecast...':Boolean(visibility.rainOverlay)?String(frame.label)+' '+String(frame.dateLabel||'')+' '+String(frame.hourLabel||'')+' - Rain '+Number(frame.averageRainAmountMm||0).toFixed(1)+' mm':String(frame.label)+' '+String(frame.dateLabel||'')+' '+String(frame.hourLabel||'')+' - Wind '+Number(frame.averageSpeedKph||0).toFixed(0)+' km/h';
+        if(summary)summary.textContent=!frame?'Loading Open-Meteo forecast...':Boolean(visibility.rainOverlay)?String(frame.label)+' '+String(frame.dateLabel||'')+' '+String(frame.hourLabel||'')+' - Rain is possible; estimate '+Number(frame.averageRainAmountMm||0).toFixed(1)+' mm':String(frame.label)+' '+String(frame.dateLabel||'')+' '+String(frame.hourLabel||'')+' - Wind forecast estimate '+Number(frame.averageSpeedKph||0).toFixed(0)+' km/h';
       }
       function applyWeatherTimeframe(key){var frame=weatherTimelineData&&weatherTimelineData.frames?weatherTimelineData.frames[key]:null;if(!frame)return;weatherTimeframe=key;var point=frame.points&&frame.points[0];if(point){rainAmountMm=Number(point.rainAmountMm)||0;cityWindSpeedKph=Number(point.speedKph)||0;cityWindDirectionDegrees=Number(point.directionDegrees)||225;seedWindParticles();}updateForecastTimebar();updateRainEffectVisibility();updateWindEffectVisibility();}
       function ensureForecastTimebar(){
@@ -768,7 +768,7 @@ function buildLeafletHtml(
         var labels=document.createElement('div');labels.className='forecast-time-labels';
         for(var dayOffset=0;dayOffset<7;dayOffset+=1){var label=document.createElement('div');label.className='forecast-time-label';label.dataset.dayOffset=String(dayOffset);labels.appendChild(label);}
         var range=document.createElement('input');range.type='range';range.className='forecast-time-range';range.min='0';range.max='167';range.step='1';range.value='0';range.addEventListener('input',function(event){event.stopPropagation();applyWeatherTimeframe('hour_'+event.target.value);});
-        track.appendChild(labels);track.appendChild(range);forecastTimebar.appendChild(track);var summary=document.createElement('div');summary.className='forecast-time-summary';forecastTimebar.appendChild(summary);map.getContainer().appendChild(forecastTimebar);updateForecastTimebar();
+        track.appendChild(labels);track.appendChild(range);forecastTimebar.appendChild(track);var summary=document.createElement('div');summary.className='forecast-time-summary';forecastTimebar.appendChild(summary);var disclaimer=document.createElement('div');disclaimer.className='forecast-disclaimer';disclaimer.textContent='Open-Meteo estimate. Check PAGASA for official advisories and warnings.';forecastTimebar.appendChild(disclaimer);map.getContainer().appendChild(forecastTimebar);updateForecastTimebar();
       }
       function loadWeatherTimeline(){
         if(!data.windDataUrl||weatherTimelineData||weatherTimelineLoading)return;
@@ -2331,10 +2331,13 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               (isSmall || isAlertVerifiedRequest) && st.stackOnSmall,
             ]}>
               {!isAlertVerifiedRequest ? (
-                <TouchableOpacity style={[st.uploadBtn, isSmall && st.fullWidthButton]} activeOpacity={0.88} onPress={handleUploadProof}>
-                  <MaterialCommunityIcons name="camera" size={17} color="#fff" />
-                  <Text style={st.uploadBtnText}>{Platform.OS === 'web' ? 'Add Photo' : 'Send Proof'}</Text>
-                </TouchableOpacity>
+                <View style={[st.uploadButtonContainer, isSmall && st.fullWidthButton]}>
+                  <TouchableOpacity style={st.uploadBtn} activeOpacity={0.88} onPress={handleUploadProof}>
+                    <MaterialCommunityIcons name="camera" size={17} color="#fff" />
+                    <Text style={st.uploadBtnText}>{Platform.OS === 'web' ? 'Add Photo' : 'Send Proof'}</Text>
+                  </TouchableOpacity>
+                  {Platform.OS === 'web' ? <Text style={st.photoReminder}>Add a photo of the situation before sending your request.</Text> : null}
+                </View>
               ) : null}
               <View style={[
                 st.submitButtonContainer,
@@ -2391,9 +2394,11 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               textAlignVertical="top"
               maxLength={500}
             />
-            <Text style={st.areaCountText}>{Number.isInteger(floodAlertNotificationId)
-              ? Platform.OS === 'web' ? 'Your flood warning confirms this request. No photo is needed.' : 'The official water-level alert serves as verification. No image upload is required.'
-              : Platform.OS === 'web' ? 'Add a photo before sending your request.' : 'Image proof is required before submitting.'}</Text>
+            {Number.isInteger(floodAlertNotificationId) ? (
+              <Text style={st.areaCountText}>{Platform.OS === 'web'
+                ? 'The official flood warning confirms your situation. You do not need to add a photo.'
+                : 'The official water-level alert serves as verification. No image upload is required.'}</Text>
+            ) : Platform.OS !== 'web' ? <Text style={st.areaCountText}>Image proof is required before submitting.</Text> : null}
           </KeyboardAvoidingView>
         ) : null}
 
@@ -2673,6 +2678,7 @@ const st = StyleSheet.create({
   bottomActionRow: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 10, gap: 8 },
   stackOnSmall: { flexDirection: 'column', alignItems: 'center' },
   fullWidthButton: { flex: 0, width: '100%' },
+  uploadButtonContainer: { flex: 1, alignItems: 'stretch' },
   submitButtonContainer: { flex: 1, alignItems: 'stretch' },
   centeredSubmitContainer: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   centeredSubmitButton: { alignSelf: 'center', maxWidth: 340, minHeight: 46 },
@@ -2695,6 +2701,7 @@ const st = StyleSheet.create({
     gap: 6,
   },
   uploadBtnText: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  photoReminder: { color: '#475569', fontSize: 11, fontWeight: '600', lineHeight: 15, marginTop: 5 },
   submitBtn: {
     width: '100%',
     backgroundColor: '#15803d',

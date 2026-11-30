@@ -383,7 +383,7 @@ export function buildCalambaMapHtml(
       }
 
       function seedWindParticles(){if(!rainCanvas)return;var count=Math.round(110+Math.min(230,Math.max(0,cityWindSpeedKph)*3));windParticles=[];for(var i=0;i<count;i+=1)windParticles.push({x:Math.random()*rainCanvas.width,y:Math.random()*rainCanvas.height,age:Math.random()*140,life:65+Math.random()*120,length:7+Math.random()*18,alpha:.16+Math.random()*.42,phase:Math.random()*Math.PI*2});}
-      function updateWeatherHud(){if(!weatherHud)return;weatherHud.style.display=Boolean(visibility.weatherOverlay)?'block':'none';var condition=cityThunderstormProbabilityPct>=55?'THUNDERSTORM':cityRainIntensityMmPerHour>=7.5?'HEAVY RAIN':cityRainIntensityMmPerHour>=.1?'RAIN':'WIND';weatherHud.innerHTML='<b>LIVE '+condition+'</b> &nbsp; Rain '+cityRainIntensityMmPerHour.toFixed(1)+' mm/h &nbsp; Wind '+cityWindSpeedKph.toFixed(0)+' km/h &nbsp; Thunder '+cityThunderstormProbabilityPct.toFixed(0)+'%';}
+      function updateWeatherHud(){if(!weatherHud)return;weatherHud.style.display=Boolean(visibility.weatherOverlay)?'block':'none';var condition=cityThunderstormProbabilityPct>=55?'THUNDERSTORM POSSIBLE':cityRainIntensityMmPerHour>=7.5?'HEAVY RAIN POSSIBLE':cityRainIntensityMmPerHour>=.1?'RAIN POSSIBLE':'WIND ESTIMATE';weatherHud.innerHTML='<b>CURRENT ESTIMATE: '+condition+'</b> &nbsp; Rain '+cityRainIntensityMmPerHour.toFixed(1)+' mm/h &nbsp; Wind '+cityWindSpeedKph.toFixed(0)+' km/h &nbsp; Thunder chance '+cityThunderstormProbabilityPct.toFixed(0)+'%<br/><small>Open-Meteo estimate. Check PAGASA for official advisories and warnings.</small>';}
 
       function seedRainDrops(count) {
         if (!rainCanvas) {
@@ -792,7 +792,7 @@ export function buildCalambaMapHtml(
           rainSection =
             '<div class="legend-section-label" style="margin-top:' + (floodOn ? '6px' : '0') + '">' +
               '<span class="legend-section-dot" style="background:#0ea5e9;"></span>' +
-              'Rain Intensity' +
+              'Rain Forecast Estimate' +
             '</div>' +
             '<div class="row"><span class="swatch" style="background:#16a34a;"></span>Light</div>' +
             '<div class="row"><span class="swatch" style="background:#eab308;"></span>Moderate</div>' +
@@ -913,12 +913,12 @@ export function buildCalambaMapHtml(
         if (!Boolean(visibility.weatherOverlay)) {
           return '<strong>' + name + '</strong><br/>' +
             'Baseline Flood Risk: ' + baseRisk + '<br/>' +
-            'Live weather overlay is hidden.';
+            'Forecast estimate overlay is hidden.';
         }
         if (!weatherImpact) {
           return '<strong>' + name + '</strong><br/>' +
             'Baseline Flood Risk: ' + baseRisk + '<br/>' +
-            'Weather: Awaiting live feed...';
+            'Weather forecast: Awaiting estimate...';
         }
 
         var rainIntensity = Number(weatherImpact.rainIntensityMmPerHour || weatherImpact.averageRainfallMmPerHour || 0).toFixed(2);
@@ -926,14 +926,15 @@ export function buildCalambaMapHtml(
           ? Number(weatherImpact.temperatureCelsius).toFixed(1) + ' C'
           : 'No hardware reading';
         return '<div class="weather-popup">' +
-          '<div class="head">WEATHER FORECAST OVERLAY</div>' +
+          '<div class="head">WEATHER FORECAST ESTIMATE</div>' +
           '<strong>' + name + '</strong>' +
           '<table>' +
-            '<tr><td>Rain Level</td><td>' + String(weatherImpact.rainLevel || 'Light') + '</td></tr>' +
-            '<tr><td>Rain Intensity</td><td>' + rainIntensity + ' mm/h</td></tr>' +
+            '<tr><td>Possible rain level</td><td>' + String(weatherImpact.rainLevel || 'Light') + '</td></tr>' +
+            '<tr><td>Rain estimate</td><td>' + rainIntensity + ' mm/h</td></tr>' +
             '<tr><td>Temperature</td><td>' + temperature + '</td></tr>' +
             '<tr><td>Baseline Flood Risk</td><td>' + baseRisk + '</td></tr>' +
           '</table>' +
+          '<small>Open-Meteo estimate. Check PAGASA for official advisories and warnings.</small>' +
         '</div>';
       }
 
