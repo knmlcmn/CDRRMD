@@ -4,18 +4,30 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { api } from './api';
 import { isNetworkAvailable } from './networkState';
+import { loadSession } from './session';
+import { createSessionScopedSingleFlight } from '../utils/sessionScopedSingleFlight';
 
 export const FLOOD_EMERGENCY_CHANNEL_ID = 'flood-emergency-v1';
 const PUSH_TOKEN_STORAGE_KEY = '@cddrmd:resident_expo_push_token';
+let pushRegistrationGeneration = 0;
+let pushCleanupPromise: Promise<void> | null = null;
+const pushRegistrationFlight = createSessionScopedSingleFlight<string | null>();
+let queuedDevicePushToken: Notifications.DevicePushToken | null = null;
+let registeredSnapshot: { scope: number; expoPushToken: string } | null = null;
+const registrationTokensByScope = new Map<number, string>();
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    priority: Notifications.AndroidNotificationPriority.MAX,
-  }),
+  handleNotification: async () => {
+    const session = await loadSession().catch(() => null);
+    const residentSessionActive = session?.user?.role === 'user';
+    return {
+      shouldShowBanner: residentSessionActive,
+      shouldShowList: residentSessionActive,
+      shouldPlaySound: residentSessionActive,
+      shouldSetBadge: false,
+      priority: Notifications.AndroidNotificationPriority.MAX,
+    };
+  },
 });
 
 async function configureAndroidFloodChannel() {
@@ -39,8 +51,20 @@ async function configureAndroidFloodChannel() {
   });
 }
 
-export async function registerResidentPushNotifications() {
+export function beginResidentPushNotificationSession() {
+  pushRegistrationGeneration += 1;
+  registeredSnapshot = null;
+  queuedDevicePushToken = null;
+  return pushRegistrationGeneration;
+}
+
+async function registerResidentPushTokenOnce(
+  scope: number,
+  devicePushToken?: Notifications.DevicePushToken,
+) {
   if (Platform.OS === 'web' || !isNetworkAvailable()) return null;
+  if (pushCleanupPromise) await pushCleanupPromise.catch(() => {});
+  if (scope !== pushRegistrationGeneration) return null;
   await configureAndroidFloodChannel();
 
   const existingPermission = await Notifications.getPermissionsAsync();
@@ -48,31 +72,88 @@ export async function registerResidentPushNotifications() {
     ? existingPermission
     : await Notifications.requestPermissionsAsync();
   if (!permission.granted) return null;
+  if (scope !== pushRegistrationGeneration) return null;
 
   const projectId = Constants.expoConfig?.extra?.eas?.projectId
     || Constants.easConfig?.projectId;
   if (!projectId) throw new Error('Expo project ID is unavailable for push registration.');
 
-  const expoPushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  const expoPushToken = (await Notifications.getExpoPushTokenAsync({
+    projectId,
+    ...(devicePushToken ? { devicePushToken } : {}),
+  })).data;
+  if (scope !== pushRegistrationGeneration) return null;
+  registrationTokensByScope.set(scope, expoPushToken);
+  if (registeredSnapshot?.scope === scope && registeredSnapshot.expoPushToken === expoPushToken) {
+    return expoPushToken;
+  }
   await api.post('/reports/notifications/push-token', {
     expoPushToken,
     platform: Platform.OS,
   });
+  if (scope !== pushRegistrationGeneration) return null;
   await AsyncStorage.setItem(PUSH_TOKEN_STORAGE_KEY, expoPushToken);
+  registeredSnapshot = { scope, expoPushToken };
   return expoPushToken;
 }
 
-export async function unregisterResidentPushNotifications() {
-  if (Platform.OS === 'web') return;
-  const expoPushToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
-  if (!expoPushToken) return;
-  await api.delete('/reports/notifications/push-token', { data: { expoPushToken } });
-  await AsyncStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
+export function registerResidentPushNotifications(
+  scope: number,
+  devicePushToken?: Notifications.DevicePushToken,
+) {
+  if (Platform.OS === 'web' || !isNetworkAvailable() || scope !== pushRegistrationGeneration) {
+    return Promise.resolve(null);
+  }
+  if (devicePushToken) queuedDevicePushToken = devicePushToken;
+  if (pushRegistrationFlight.has(scope)) return pushRegistrationFlight.current(scope)!;
+
+  return pushRegistrationFlight.run(scope, async () => {
+    let nextDeviceToken = devicePushToken;
+    let result: string | null = null;
+    do {
+      queuedDevicePushToken = null;
+      result = await registerResidentPushTokenOnce(scope, nextDeviceToken);
+      nextDeviceToken = queuedDevicePushToken || undefined;
+    } while (nextDeviceToken && scope === pushRegistrationGeneration);
+    return result;
+  });
 }
 
-export function subscribeToPushTokenChanges() {
+export function unregisterResidentPushNotifications(authorizationToken?: string) {
+  if (Platform.OS === 'web') return Promise.resolve();
+  const endedScope = pushRegistrationGeneration;
+  const registrationToSettle = pushRegistrationFlight.current(endedScope);
+  pushRegistrationGeneration += 1;
+  queuedDevicePushToken = null;
+  registeredSnapshot = null;
+  const previousCleanup = pushCleanupPromise;
+  const cleanup = (async () => {
+    if (previousCleanup) await previousCleanup.catch(() => {});
+    if (registrationToSettle) await registrationToSettle.catch(() => {});
+    const expoPushToken = registrationTokensByScope.get(endedScope)
+      || await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+    if (!expoPushToken) return;
+    try {
+      await api.delete('/reports/notifications/push-token', {
+        data: { expoPushToken },
+        headers: authorizationToken ? { Authorization: `Bearer ${authorizationToken}` } : undefined,
+        __skipAuthRefresh: true,
+      } as any);
+    } finally {
+      registrationTokensByScope.delete(endedScope);
+      await AsyncStorage.removeItem(PUSH_TOKEN_STORAGE_KEY);
+    }
+  })();
+  const trackedCleanup = cleanup.finally(() => {
+    if (pushCleanupPromise === trackedCleanup) pushCleanupPromise = null;
+  });
+  pushCleanupPromise = trackedCleanup;
+  return trackedCleanup;
+}
+
+export function subscribeToPushTokenChanges(scope: number) {
   if (Platform.OS === 'web') return null;
-  return Notifications.addPushTokenListener(() => {
-    registerResidentPushNotifications().catch(() => {});
+  return Notifications.addPushTokenListener((devicePushToken) => {
+    registerResidentPushNotifications(scope, devicePushToken).catch(() => {});
   });
 }

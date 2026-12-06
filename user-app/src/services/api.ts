@@ -5,6 +5,7 @@ import { clearSession, loadSession, saveSession, SessionData } from './session';
 import { beginApiRequest, endApiRequest } from '../utils/performanceDiagnostics';
 import { isNetworkAvailable } from './networkState';
 import { shouldTryAlternateApiHost } from './requestRetryPolicy';
+import { isCurrentAuthRequest } from './authRequestPolicy';
 
 function parseHost(value?: string | null) {
   // Accept either full URL or host:port values and normalize to host only.
@@ -155,11 +156,15 @@ function stableRequestValue(value: unknown) {
 // Share an in-flight response between simultaneous identical reads. This does
 // not cache completed responses or delay subsequent rescue/notification polls.
 api.get = ((url: string, config?: Parameters<typeof originalGet>[1]) => {
+  // Caller-owned abort lifecycles must never share a promise with a newer SOS attempt.
+  if (config?.signal) return originalGet(url, config);
   const headers = config?.headers as Record<string, unknown> | undefined;
   const explicitAuthorization = String(headers?.Authorization || headers?.authorization || '');
+  const cacheControl = String(headers?.['Cache-Control'] || headers?.['cache-control'] || '');
   const key = [
     authRequestGeneration,
     explicitAuthorization,
+    cacheControl,
     config?.baseURL || api.defaults.baseURL || '',
     url,
     stableRequestValue(config?.params),
@@ -174,6 +179,7 @@ api.get = ((url: string, config?: Parameters<typeof originalGet>[1]) => {
 }) as typeof api.get;
 
 let refreshingPromise: Promise<SessionData | null> | null = null;
+let refreshingGeneration: number | null = null;
 let authFailureHandler: (() => void) | null = null;
 
 export function setApiAuthorizationToken(token: string | null) {
@@ -192,18 +198,22 @@ export function setAuthFailureHandler(handler: (() => void) | null) {
   authFailureHandler = handler;
 }
 
-async function refreshAccessToken() {
-  if (refreshingPromise) {
+async function refreshAccessToken(requestGeneration: number) {
+  if (refreshingPromise && refreshingGeneration === requestGeneration) {
     // Deduplicate concurrent refresh attempts triggered by multiple requests.
     return refreshingPromise;
   }
 
-  refreshingPromise = (async () => {
+  const refreshGeneration = requestGeneration;
+  const request = (async () => {
     const current = await loadSession();
+    if (refreshGeneration !== authRequestGeneration) return null;
     const refreshToken = String(current?.refreshToken || '').trim();
     if (!current || !refreshToken) {
-      await clearSession();
-      authFailureHandler?.();
+      if (refreshGeneration === authRequestGeneration) {
+        await clearSession();
+        authFailureHandler?.();
+      }
       return null;
     }
 
@@ -222,22 +232,35 @@ async function refreshAccessToken() {
       throw new Error('Missing access token in refresh response.');
     }
 
-    await saveSession(nextSession);
+    if (refreshGeneration !== authRequestGeneration) return null;
+    const saved = await saveSession(nextSession, () => refreshGeneration === authRequestGeneration);
+    if (!saved || refreshGeneration !== authRequestGeneration) return null;
     return nextSession;
   })()
     .catch(async () => {
-      await clearSession();
-      authFailureHandler?.();
+      if (refreshGeneration === authRequestGeneration) {
+        await clearSession();
+        authFailureHandler?.();
+      }
       return null;
     })
     .finally(() => {
-      refreshingPromise = null;
+      if (refreshingPromise === request) {
+        refreshingPromise = null;
+        refreshingGeneration = null;
+      }
     });
 
-  return refreshingPromise;
+  refreshingPromise = request;
+  refreshingGeneration = refreshGeneration;
+  return request;
 }
 
 api.interceptors.request.use(async (config) => {
+  const authConfig = config as any;
+  if (typeof authConfig.__authRequestGeneration !== 'number') {
+    authConfig.__authRequestGeneration = authRequestGeneration;
+  }
   if (!isNetworkAvailable()) {
     const offlineError = new Error('Network is offline') as Error & { code?: string; config?: unknown };
     offlineError.code = 'ERR_OFFLINE';
@@ -256,6 +279,7 @@ api.interceptors.request.use(async (config) => {
       nextHeaders.Authorization = `Bearer ${session.token}`;
       config.headers = nextHeaders as any;
       setApiAuthorizationToken(session.token);
+      authConfig.__authRequestGeneration = authRequestGeneration;
     }
   }
 
@@ -266,6 +290,10 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const original = error?.config || {};
+
+    if (!isCurrentAuthRequest(original.__authRequestGeneration, authRequestGeneration)) {
+      throw error;
+    }
 
     if (isConnectivityError(error) && shouldTryAlternateApiHost({
       configuredApiBase: Boolean(configuredApiBase),
@@ -291,12 +319,13 @@ api.interceptors.response.use(
     const tokenProblem =
       status === 401 &&
       (code.startsWith('AUTH_TOKEN_') || /token/i.test(String(error?.response?.data?.message || '')));
-    if (!tokenProblem || original.__retried) {
+    if (!tokenProblem || original.__retried || original.__skipAuthRefresh) {
       throw error;
     }
 
-    const refreshedSession = await refreshAccessToken();
+    const refreshedSession = await refreshAccessToken(original.__authRequestGeneration);
     if (!refreshedSession?.token) {
+      if (!isCurrentAuthRequest(original.__authRequestGeneration, authRequestGeneration)) throw error;
       await clearSession();
       authFailureHandler?.();
       throw error;

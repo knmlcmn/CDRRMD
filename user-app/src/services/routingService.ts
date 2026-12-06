@@ -25,9 +25,15 @@ function isPracticalRoadSnap(waypoint: OsrmWaypoint | undefined) {
   return Number.isFinite(distance) && distance <= MAX_ROAD_SNAP_DISTANCE_METERS;
 }
 
+function isUnreachableRouteError(error: unknown) {
+  const message = String((error as { message?: string })?.message || '');
+  return message === 'No route' || message === 'Route geometry unavailable';
+}
+
 async function fetchRoutingResponse(url: string, externalSignal?: AbortSignal) {
   const controller = new AbortController();
   const abortFromExternalSignal = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
   externalSignal?.addEventListener('abort', abortFromExternalSignal, { once: true });
   const timeout = setTimeout(() => controller.abort(), ROUTING_TIMEOUT_MS);
   try {
@@ -94,6 +100,19 @@ export async function fetchBestRoadRoute(
     return null;
   }
 
+  // Jurisdiction and capacity checks commonly leave one eligible center.
+  // Request its geometry directly instead of paying for a redundant table call.
+  if (destinations.length === 1) {
+    const destination = destinations[0];
+    try {
+      const route = await fetchRoadRoute(from, destination, true, minEtaMinutes, signal);
+      return { ...route, destinationId: destination.id };
+    } catch (error) {
+      if (isUnreachableRouteError(error)) return null;
+      throw error;
+    }
+  }
+
   const coordinates = [from, ...destinations]
     .map((point) => `${point.longitude},${point.latitude}`)
     .join(';');
@@ -146,18 +165,15 @@ export async function fetchBestRoadRoute(
         first.durationSeconds - second.durationSeconds,
     );
 
-  const best = reachable[0];
-  if (!best) {
-    return null;
+  // If the shortest table candidate has unusable geometry, continue through
+  // the already-ranked candidates without repeating the table request.
+  for (const candidate of reachable) {
+    try {
+      const route = await fetchRoadRoute(from, candidate.destination, true, minEtaMinutes, signal);
+      return { ...route, destinationId: candidate.destination.id };
+    } catch (error) {
+      if (!isUnreachableRouteError(error)) throw error;
+    }
   }
-
-  const route = await fetchRoadRoute(from, best.destination, true, minEtaMinutes, signal);
-  if (route.routeCoordinates.length < 2) {
-    return null;
-  }
-
-  return {
-    ...route,
-    destinationId: best.destination.id,
-  };
+  return null;
 }

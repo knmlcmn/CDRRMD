@@ -33,6 +33,10 @@ import {
   setApiAuthorizationToken,
   setAuthFailureHandler,
 } from './src/services/api';
+import {
+  handleAuthFailureForSession,
+  handleAuthFailureIfSessionActive,
+} from './src/services/authRequestPolicy';
 import ResidentFloodAlert from './src/components/ResidentFloodAlert';
 import RequiredLocationModal from './src/components/RequiredLocationModal';
 import LogoutConfirmationModal from './src/components/LogoutConfirmationModal';
@@ -42,11 +46,14 @@ import { loadTestMode, saveTestMode } from './src/services/testMode';
 import RescuerPortal from './src/rescuer/RescuerPortal';
 import type { ResponderRole } from './src/rescuer/types';
 import {
+  beginResidentPushNotificationSession,
   registerResidentPushNotifications,
   subscribeToPushTokenChanges,
   unregisterResidentPushNotifications,
 } from './src/services/pushNotifications';
 import {
+  beginPerformanceStage,
+  endPerformanceStage,
   logRuntimeDiagnostics,
   markNavigationSettled,
   markNavigationStart,
@@ -266,6 +273,7 @@ function AppContent() {
   const lastLocationRef = useRef<{ location: LiveLocation; checkedAt: number } | null>(null);
   const lastBarangaySyncRef = useRef(0);
   const monitorRunningRef = useRef(false);
+  const lastLogoutAtRef = useRef(0);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -281,10 +289,11 @@ function AppContent() {
 
   useEffect(() => {
     if (session?.user.role !== 'user') return undefined;
-    if (isNetworkAvailable()) registerResidentPushNotifications().catch(() => {});
-    const tokenSubscription = subscribeToPushTokenChanges();
+    const pushSessionScope = beginResidentPushNotificationSession();
+    if (isNetworkAvailable()) registerResidentPushNotifications(pushSessionScope).catch(() => {});
+    const tokenSubscription = subscribeToPushTokenChanges(pushSessionScope);
     const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
-      if (available) registerResidentPushNotifications().catch(() => {});
+      if (available) registerResidentPushNotifications(pushSessionScope).catch(() => {});
     });
     return () => {
       tokenSubscription?.remove();
@@ -349,8 +358,7 @@ function AppContent() {
 
   useEffect(() => {
     setAuthFailureHandler(() => {
-      setSession(null);
-      setAuthMode('login');
+      handleAuthFailureIfSessionActive(sessionRef.current, performLogout);
     });
 
     return () => {
@@ -417,6 +425,7 @@ function AppContent() {
     if (!currentSession) return;
 
     const response = await assignAuthBarangayFromLocation(location.latitude, location.longitude);
+    if (sessionRef.current !== currentSession) return;
     const assignedUser = response.data?.user as SessionData['user'] | undefined;
     if (!assignedUser?.id || !assignedUser.barangayName) {
       throw new Error('The current activity barangay could not be determined.');
@@ -427,7 +436,9 @@ function AppContent() {
       user: { ...currentSession.user, ...assignedUser },
     };
     const ensured = await ensureAccountForSession(nextSession);
-    await saveSession(ensured.session);
+    if (sessionRef.current !== currentSession) return;
+    const saved = await saveSession(ensured.session, () => sessionRef.current === currentSession);
+    if (!saved || sessionRef.current !== currentSession) return;
     lastBarangaySyncRef.current = Date.now();
     sessionRef.current = ensured.session;
     setSession(ensured.session);
@@ -500,10 +511,14 @@ function AppContent() {
 
   async function handleAuthenticated(nextSession: SessionData, registrationProfile?: AppProfile) {
     if (nextSession.user.role === 'rescuer' || nextSession.user.role === 'barangay_rescuer') {
-      await saveSession(nextSession);
+      const marker = beginPerformanceStage(lastLogoutAtRef.current > 0
+        ? 'rescuer-session-ready-after-logout'
+        : 'rescuer-session-ready-direct');
       sessionRef.current = nextSession;
       setLocationGate(null);
       setSession(nextSession);
+      endPerformanceStage(marker);
+      void saveSession(nextSession, () => sessionRef.current === nextSession).catch(() => {});
       return;
     }
     if (nextSession.user.role !== 'user') {
@@ -515,21 +530,22 @@ function AppContent() {
     await activateSession(nextSession, registrationProfile);
   }
 
-  async function performLogout() {
+  function performLogout() {
+    const previousSession = sessionRef.current;
     setLogoutBusy(true);
-    try {
-      if (sessionRef.current?.user.role === 'user') {
-        await unregisterResidentPushNotifications().catch(() => {});
-      }
-      await clearSession();
-      sessionRef.current = null;
-      setLocationGate(null);
-      setSession(null);
-      setAuthMode('login');
-    } finally {
-      setLogoutBusy(false);
-      setLogoutConfirmationVisible(false);
+    sessionRef.current = null;
+    lastLogoutAtRef.current = Date.now();
+    setLocationGate(null);
+    setSession(null);
+    setAuthMode('login');
+    setLogoutBusy(false);
+    setLogoutConfirmationVisible(false);
+
+    const cleanupTasks: Promise<unknown>[] = [clearSession()];
+    if (previousSession?.user.role === 'user') {
+      cleanupTasks.push(unregisterResidentPushNotifications(previousSession.token));
     }
+    void Promise.allSettled(cleanupTasks);
   }
 
   function requestLogout() {
@@ -627,7 +643,9 @@ function AppContent() {
           role={session.user.role as ResponderRole}
           barangayName={session.user.barangayName}
           onLogout={requestLogout}
-          onAuthError={() => void performLogout()}
+          onAuthError={() => {
+            handleAuthFailureForSession(session, sessionRef.current, performLogout);
+          }}
         />
         <LogoutConfirmationModal
           visible={logoutConfirmationVisible}

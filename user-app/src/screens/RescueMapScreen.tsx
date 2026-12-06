@@ -2,6 +2,7 @@ import { submissionErrorNotice, useNoticeModal } from '../components/useNoticeMo
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  InteractionManager,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -1496,17 +1497,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   }, [isScreenFocused]);
 
   useEffect(() => {
-    if (!isScreenFocused) {
-      setMapVisualReady(false);
-      return undefined;
-    }
-    let secondFrame: number | null = null;
-    const firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => setMapVisualReady(true));
-    });
+    if (!isScreenFocused) return undefined;
+    const mapTask = InteractionManager.runAfterInteractions(() => setMapVisualReady(true));
     return () => {
-      cancelAnimationFrame(firstFrame);
-      if (secondFrame !== null) cancelAnimationFrame(secondFrame);
+      mapTask.cancel();
     };
   }, [isScreenFocused]);
 
@@ -1900,7 +1894,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
 
   const apiBaseUrl = String(api.defaults.baseURL || 'http://localhost:4000/api').replace(/\/$/, '');
 
-  if (userLocation && !initialMapHtmlRef.current) {
+  if (userLocation && mapVisualReady && !initialMapHtmlRef.current) {
     initialMapHtmlRef.current = buildLeafletHtml(
       userLocation,
       requestStarted && selectedArea ? [selectedArea] : mapEvacuationAreas,
@@ -2169,15 +2163,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
   }
 
-  if (loading || !userLocation || !mapHtml) {
-    return (
-      <View style={st.loadingWrap}>
-        <ActivityIndicator size="large" color="#0d3558" />
-        <Text style={st.loadingText}>Preparing map...</Text>
-      </View>
-    );
-  }
-
   function statusLabel(status: RescueRecord['status']) {
     if (Platform.OS === 'web') {
       if (status === 'Pending') return 'Waiting for review';
@@ -2190,6 +2175,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   }
 
   const isAlertVerifiedRequest = Number.isInteger(floodAlertNotificationId);
+  const locationVerified = !loading && Boolean(userLocation);
 
   return (
     <View style={st.root}>
@@ -2199,7 +2185,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       <ScrollView contentContainerStyle={[st.scrollContent, { paddingHorizontal: horizontalPadding }]}>
         <Text style={st.pageTitle}>Request Rescue</Text>
         {/* Fullscreen map modal */}
-        {isScreenFocused && mapVisualReady && isMapFullscreen ? <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setIsMapFullscreen(false)}>
+        {isScreenFocused && mapVisualReady && mapHtml && isMapFullscreen ? <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setIsMapFullscreen(false)}>
           <View style={{ flex: 1, backgroundColor: '#000' }}>
             <PlatformMap style={{ flex: 1 }} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
             {/* Exit fullscreen — bottom-right */}
@@ -2214,13 +2200,18 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         </Modal> : null}
 
         <View style={st.mapContainer}>
-          {isScreenFocused && !isMapFullscreen && mapVisualReady
+          {isScreenFocused && !isMapFullscreen && mapVisualReady && mapHtml
             ? <PlatformMap style={st.map} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
-            : <View style={st.map} />}
+            : <View style={[st.map, st.mapPlaceholder]}>
+                <ActivityIndicator size="small" color="#0d3558" />
+                <Text style={st.mapPlaceholderTitle}>Preparing rescue map</Text>
+                <Text style={st.mapPlaceholderText}>The screen is ready while location and map layers load.</Text>
+              </View>}
           {/* Fullscreen enter — bottom-right */}
           <TouchableOpacity
             style={st.fsEnterBtn}
             activeOpacity={0.85}
+            disabled={!mapHtml}
             onPress={() => setIsMapFullscreen(true)}
           >
             <MaterialCommunityIcons name="fullscreen" size={18} color="#fff" />
@@ -2316,16 +2307,18 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             <View style={{ marginLeft: 8, flex: 1 }}>
               <Text style={st.areaName}>Your Current Location</Text>
               <Text style={st.areaAddr}>
-                {userLocation.latitude.toFixed(5)}°N, {userLocation.longitude.toFixed(5)}°E
+                {userLocation
+                  ? `${userLocation.latitude.toFixed(5)}°N, ${userLocation.longitude.toFixed(5)}°E`
+                  : 'Verifying current location…'}
               </Text>
             </View>
           </View>
 
           {!requestStarted ? <View style={st.actionWrap}>
             <TouchableOpacity
-              style={st.actionBtn}
+              style={[st.actionBtn, !locationVerified && st.actionBtnDisabled]}
               activeOpacity={0.88}
-              disabled={routingRecommendation}
+              disabled={!locationVerified || routingRecommendation}
               onPress={() => {
                 setFloodAlertNotificationId(null);
                 beginRescueRequest().catch(() => {
@@ -2334,7 +2327,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               }}
             >
               <Text style={st.actionText}>
-                {routingRecommendation
+                {!locationVerified
+                  ? 'Verifying Location...'
+                  : routingRecommendation
                   ? Platform.OS === 'web' ? 'Finding a Route...' : 'Finding Road Route...'
                   : Platform.OS === 'web' ? 'Request Rescue' : 'Send Rescue Request'}
               </Text>
@@ -2477,6 +2472,9 @@ const st = StyleSheet.create({
     borderWidth: 1, borderColor: editorial.border, aspectRatio: 1.08, minHeight: 280, maxHeight: 420, backgroundColor: editorial.surface,
   },
   map: { flex: 1 },
+  mapPlaceholder: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, backgroundColor: '#f8fafc' },
+  mapPlaceholderTitle: { marginTop: 10, color: editorial.ink, fontSize: 14, fontWeight: '800' },
+  mapPlaceholderText: { marginTop: 4, color: '#64748b', fontSize: 11, lineHeight: 16, textAlign: 'center' },
   fsEnterBtn: {
     position: 'absolute', bottom: 10, right: 10,
     backgroundColor: 'rgba(15,23,42,0.82)', borderRadius: 8,
@@ -2540,6 +2538,7 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 13,
   },
+  actionBtnDisabled: { opacity: 0.55 },
   actionText: { color: '#fff', fontSize: 18, fontWeight: '900' },
   floatingCancelBtn: {
     position: 'absolute',

@@ -19,35 +19,17 @@ import {
   weatherAdvice,
   weatherIconFromCode,
 } from '../components/WeatherMetricArtwork';
-import { getCityForecastWeather } from '../services/weatherService';
+import {
+  getCityForecastWeather,
+  getCityWeatherSnapshot,
+  type CityWeatherSnapshot,
+} from '../services/weatherService';
 import { getWeatherVisualByCode } from '../utils/weatherVisual';
 import { useResponsiveLayout } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
 import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
 
-type WeatherResponse = {
-  current?: {
-    time?: string;
-    temperature_2m?: number;
-    relative_humidity_2m?: number;
-    wind_speed_10m?: number;
-    weather_code?: number;
-  };
-  hourly?: {
-    time?: string[];
-    wind_speed_10m?: number[];
-    weather_code?: number[];
-    precipitation?: number[];
-    precipitation_probability?: number[];
-  };
-  daily?: {
-    time?: string[];
-    weather_code?: number[];
-    wind_speed_10m_max?: number[];
-    precipitation_sum?: number[];
-    precipitation_probability_max?: number[];
-  };
-};
+type WeatherResponse = CityWeatherSnapshot;
 
 type HourlyForecastRow = {
   key: string;
@@ -105,8 +87,9 @@ function forecastCondition(code?: number) {
 export default function WeatherScreen() {
   const isFocused = useIsFocused();
   const { uiScale: scale, horizontalPadding } = useResponsiveLayout();
-  const [data, setData] = useState<WeatherResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [initialSnapshot] = useState(() => getCityWeatherSnapshot());
+  const [data, setData] = useState<WeatherResponse | null>(() => initialSnapshot.data);
+  const [loading, setLoading] = useState(() => !initialSnapshot.data);
   const [hasError, setHasError] = useState(false);
 
   const fetchWeather = useCallback(async () => {
