@@ -19,6 +19,8 @@ test('Android rescue updates reveal, draw, and clear the route in the persistent
 
   assert.match(update, /routeVisible: requestStarted/);
   assert.doesNotMatch(update, /Platform\.OS === 'web'[^\n]*routeVisible/);
+  assert.match(screen, /function refreshLayerControlItem\(key\)/);
+  assert.match(screen, /item\.classList\.toggle\('layer-icon-on', active\)/);
   assert.match(runtime, /routeLayer\.clearLayers\(\)/);
   assert.match(runtime, /if \(routePoints\.length > 1\)/);
   assert.match(runtime, /L\.polyline\([\s\S]*\.addTo\(routeLayer\)/);

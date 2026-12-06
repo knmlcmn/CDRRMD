@@ -1213,6 +1213,14 @@ function buildLeafletHtml(
       var populationDensityAvailable = false;
       var thematicLayerKeys = ['populationDensity', 'floodHazard', 'rainOverlay', 'temperatureOverlay', 'humidityOverlay', 'windOverlay'];
 
+      function refreshLayerControlItem(key) {
+        var item = document.querySelector('.layer-icon-item[data-key="' + key + '"]');
+        if (!item) return;
+        var active = Boolean(visibility[key]);
+        item.classList.toggle('layer-icon-on', active);
+        item.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+
       function renderLayerControl() {
         if (layerControl) map.removeControl(layerControl);
         layerControl = L.control({ position: 'topright' });
