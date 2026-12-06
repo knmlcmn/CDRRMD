@@ -13,8 +13,6 @@ import { AuthShell, authColors } from '../components/AuthShell';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { postAuth } from '../services/api';
 import { SessionData } from '../services/session';
-import { beginPerformanceStage, endPerformanceStage } from '../utils/performanceDiagnostics';
-import { useResponsiveLayout } from '../utils/responsive';
 
 type Props = {
   onLoginSuccess: (session: SessionData) => Promise<void>;
@@ -23,7 +21,6 @@ type Props = {
 };
 
 export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPassword }: Props) {
-  const { isWebDesktop } = useResponsiveLayout();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -39,8 +36,6 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
 
     setLoading(true);
     setError(null);
-    const marker = beginPerformanceStage('authentication-to-screen');
-    const requestMarker = beginPerformanceStage('authentication-request');
     try {
       const normalizedIdentifier = identifier.trim();
       const isEmail = normalizedIdentifier.includes('@');
@@ -50,21 +45,14 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
         ...(isEmail ? { email: loginIdentifier } : { accountId: loginIdentifier }),
         password,
       });
-      endPerformanceStage(requestMarker);
-      const roleMarker = beginPerformanceStage('authentication-role-validation');
       const nextSession = res.data as SessionData;
       const allowedRole = ['user', 'rescuer', 'barangay_rescuer'].includes(nextSession?.user?.role || '');
-      endPerformanceStage(roleMarker, { success: Boolean(nextSession?.user && allowedRole) });
       if (!nextSession?.user || !allowedRole) {
-        endPerformanceStage(marker, { success: false });
         setError('This account cannot use the CDRRMD app.');
         return;
       }
       await onLoginSuccess(nextSession);
-      endPerformanceStage(marker);
     } catch (err: any) {
-      endPerformanceStage(requestMarker, { success: false });
-      endPerformanceStage(marker, { success: false });
       if (err?.code === 'ECONNABORTED' || err?.message?.toLowerCase?.().includes('network')) {
         setError('Cannot reach the server. Check your connection and try again.');
       } else {
@@ -79,7 +67,7 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
     <AuthShell centerContent title="Welcome back" subtitle="Sign in as a resident or authorized emergency responder.">
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
-          <View style={[styles.form, isWebDesktop && styles.formWide]}>
+          <View style={styles.form}>
             <Text style={styles.sectionLabel}>Account credentials</Text>
 
             <View style={[styles.inputWrap, focusedField === 'identifier' && styles.inputWrapFocused]}>
@@ -145,8 +133,7 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
 const styles = StyleSheet.create({
   keyboard: { width: '100%' },
   scroll: { paddingBottom: 2 },
-  form: { alignSelf: 'stretch', padding: 18, borderRadius: 18, backgroundColor: authColors.white, borderWidth: 1, borderColor: authColors.border, shadowColor: authColors.navy, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
-  formWide: { padding: 24, borderRadius: 20 },
+  form: { width: '100%', padding: 18, borderRadius: 18, backgroundColor: authColors.white, borderWidth: 1, borderColor: authColors.border, shadowColor: authColors.navy, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   sectionLabel: { color: authColors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', marginBottom: 10, letterSpacing: 0.25 },
   inputWrap: {
     minHeight: 50, borderWidth: 1, borderColor: authColors.border, borderRadius: 12, paddingHorizontal: 14,

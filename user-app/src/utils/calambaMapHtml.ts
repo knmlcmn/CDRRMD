@@ -1262,9 +1262,6 @@ export function buildCalambaMapHtml(
       function applyLayerVisibility() {
         var showFloodHazard = focusModeActive ? false : Boolean(visibility.floodHazard) && !Boolean(visibility.weatherOverlay);
         var showWeather = focusModeActive ? false : Boolean(visibility.weatherOverlay);
-        if ((showFloodHazard || showWeather) && window.cdrrmdPopulationDensityLayer && window.cdrrmdPopulationDensityLayer.isVisible()) {
-          window.cdrrmdPopulationDensityLayer.setVisible(false);
-        }
         var showBarangayBoundary = focusModeActive ? true : Boolean(visibility.floodHazard) || Boolean(visibility.weatherOverlay);
         var showTemperature = focusModeActive ? false : Boolean(visibility.weatherOverlay);
         var showAreas = focusModeActive ? false : Boolean(visibility.evacuationAreas);
@@ -1403,7 +1400,7 @@ export function buildCalambaMapHtml(
               '<strong>' + area.name + '</strong><br/>' +
               area.barangay + '<br/>' +
               'Capacity: ' + area.capacity + '<br/>' +
-              (payload.residentFriendlyLabels ? 'People currently there: ' : 'Evacuees: ') + area.evacuees + '<br/>' +
+              (residentFriendlyLabels ? 'People currently there: ' : 'Evacuees: ') + area.evacuees + '<br/>' +
               'Status: ' + (area.evacuation_status === 'full' ? 'Full' : (area.evacuation_status === 'nearly_full' ? 'Nearly Full' : 'Available'))
             );
         });
@@ -1430,25 +1427,17 @@ export function buildCalambaMapHtml(
       renderBoundary();
       renderFloodHazardLayer();
       renderBarangayBoundaries();
-      ${buildPopulationDensityMapRuntimeScript('payload.barangayBoundaryGeoJsonUrl', 'null', true)}
-      window.addEventListener('cdrrmd:population-density-visibility', function(event) {
-        visibility.populationDensity = Boolean(event && event.detail && event.detail.visible);
-        renderLegendControl();
-        if (!visibility.populationDensity) return;
-        visibility.floodHazard = false;
-        visibility.weatherOverlay = false;
-        applyLayerVisibility();
-      });
+      ${buildPopulationDensityMapRuntimeScript('payload.barangayBoundaryGeoJsonUrl')}
       setRainIntensityFromMmPerHour(0);
       refreshRainImpactData();
       setInterval(function() {
-        if (document.visibilityState === 'visible') renderFloodHazardLayer();
+        if (document.visibilityState === 'visible' && navigator.onLine !== false) renderFloodHazardLayer();
       }, 30000);
       setInterval(function() {
-        if (document.visibilityState === 'visible') refreshRainImpactData();
+        if (document.visibilityState === 'visible' && navigator.onLine !== false) refreshRainImpactData();
       }, 10 * 60 * 1000);
       setInterval(function() {
-        if (document.visibilityState === 'visible' && Boolean(visibility.floodHazard)) refreshHardwareFloodLevels();
+        if (document.visibilityState === 'visible' && navigator.onLine !== false && Boolean(visibility.floodHazard)) refreshHardwareFloodLevels();
       }, 5000);
       renderIncidents();
       applyLayerVisibility();

@@ -29,5 +29,5 @@ test('meaningful movement or maximum age refreshes a route', () => {
   const previous = { key: 'assignment:1:pending', location: origin, refreshedAt: 1_000 };
   assert.ok(distanceMeters(origin, moved) >= 25);
   assert.equal(shouldRefreshRoute({ previous, key: previous.key, location: moved, now: 2_000 }), true);
-  assert.equal(shouldRefreshRoute({ previous, key: previous.key, location: origin, now: 31_000 }), true);
+  assert.equal(shouldRefreshRoute({ previous, key: previous.key, location: origin, now: 11_000 }), true);
 });

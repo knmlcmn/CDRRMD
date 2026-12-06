@@ -1,29 +1,21 @@
 import { InteractionManager } from 'react-native';
 import * as Updates from 'expo-updates';
-import {
-  beginPerformanceStage,
-  configurePerformanceDiagnostics,
-  emitPerformanceEvent,
-  endPerformanceStage,
-  isPerformanceDiagnosticsEnabled,
-  performanceNow,
-} from './performanceDiagnosticsCore';
 
 const diagnosticsEnabled = __DEV__ || process.env.EXPO_PUBLIC_PERFORMANCE_DIAGNOSTICS === 'true';
-configurePerformanceDiagnostics(diagnosticsEnabled);
 const navigationStarts = new Map<string, number>();
 let activeApiRequests = 0;
 let maximumApiConcurrency = 0;
 
 function now() {
-  return performanceNow();
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
 function emit(event: string, details: Record<string, string | number | boolean | null>) {
-  emitPerformanceEvent(event, details);
+  if (!diagnosticsEnabled) return;
+  // Do not pass request data, credentials, coordinates, user identifiers, or
+  // query values to this function. Production telemetry is explicitly opt-in.
+  console.info(`[performance] ${event}`, details);
 }
-
-export { beginPerformanceStage, endPerformanceStage };
 
 export function logRuntimeDiagnostics() {
   emit('runtime', {
@@ -35,7 +27,7 @@ export function logRuntimeDiagnostics() {
 }
 
 export function startJsStallMonitor() {
-  if (!isPerformanceDiagnosticsEnabled()) return () => {};
+  if (!diagnosticsEnabled) return () => {};
   const intervalMs = 1_000;
   let expectedAt = Date.now() + intervalMs;
   const timer = setInterval(() => {
@@ -75,15 +67,35 @@ export function markInitializationEnd(marker: { component: string; startedAt: nu
   });
 }
 
-export function logMapLifecycle(
-  lifecycle: 'component-mount' | 'component-unmount' | 'document-load-start' | 'document-load-end' | 'leaflet-ready',
-  instanceId: number,
-  loadSequence: number,
+export function beginPerformanceStage(stage: string) {
+  if (!diagnosticsEnabled) return null;
+  return { stage, startedAt: now() };
+}
+
+export function endPerformanceStage(
+  marker: ReturnType<typeof beginPerformanceStage>,
+  details: { success?: boolean; candidateCount?: number } = {},
 ) {
-  emit('map-lifecycle', {
-    lifecycle,
-    instanceId,
-    loadSequence,
+  if (!marker) return;
+  emit('evacuation-stage', {
+    stage: marker.stage,
+    durationMs: Math.round((now() - marker.startedAt) * 10) / 10,
+    success: details.success ?? true,
+    candidateCount: details.candidateCount ?? 0,
+  });
+}
+
+export function recordPerformanceMeasurement(
+  stage: string,
+  durationMs: number,
+  details: { success?: boolean; candidateCount?: number } = {},
+) {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return;
+  emit('evacuation-stage', {
+    stage,
+    durationMs: Math.round(durationMs * 10) / 10,
+    success: details.success ?? true,
+    candidateCount: details.candidateCount ?? 0,
   });
 }
 

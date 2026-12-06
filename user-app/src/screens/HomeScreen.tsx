@@ -27,10 +27,11 @@ import {
   weatherIconFromCode,
 } from '../components/WeatherMetricArtwork';
 import { api } from '../services/api';
-import { getCityForecastWeather, getCityWeatherSnapshot } from '../services/weatherService';
+import { getCityCurrentWeather } from '../services/weatherService';
 import { getWeatherVisualByCode } from '../utils/weatherVisual';
-import { useResponsiveLayout, WEB_DESKTOP_CONTENT_WIDTH } from '../utils/responsive';
+import { useResponsiveLayout } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
+import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
 
 type AlertItem = {
   id: number;
@@ -143,13 +144,11 @@ function publishedAt(value?: string) {
 export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
-  const { width: screenWidth, uiScale: designScale, horizontalPadding, isWebDesktop } = useResponsiveLayout();
+  const { width: screenWidth, uiScale: designScale, horizontalPadding } = useResponsiveLayout();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [news, setNews] = useState<AnnouncementItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [weather, setWeather] = useState<WeatherResponse | null>(
-    () => getCityWeatherSnapshot().data,
-  );
+  const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedUpdate, setSelectedUpdate] = useState<PublishedUpdate | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -179,7 +178,7 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
   }, []);
 
   const loadNotifications = useCallback(async () => {
-    if (notificationsLoading.current || AppState.currentState !== 'active') return;
+    if (notificationsLoading.current || AppState.currentState !== 'active' || !isNetworkAvailable()) return;
     notificationsLoading.current = true;
     try {
       const response = await api.get('/reports/notifications/mine');
@@ -189,17 +188,19 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
     }
   }, [applyNotifications]);
 
-  const refreshWeather = useCallback(async (forceRefresh = false) => {
-    const next = await getCityForecastWeather({ forceRefresh });
+  const refreshWeather = useCallback(async () => {
+    if (!isNetworkAvailable()) return;
+    const next = await getCityCurrentWeather();
     setWeather((current) => keepIfEqual(current, next as WeatherResponse));
   }, []);
 
-  const load = useCallback(async (forceWeather = false) => {
+  const load = useCallback(async () => {
+    if (!isNetworkAvailable()) return;
     const [a, n, ntf] = await Promise.allSettled([
       api.get('/content/alerts'),
       api.get('/content/announcements'),
       api.get('/reports/notifications/mine'),
-      refreshWeather(forceWeather),
+      refreshWeather(),
     ]);
     if (a.status === 'fulfilled') setAlerts((current) => keepIfEqual(current, a.value.data ?? []));
     if (n.status === 'fulfilled') setNews((current) => keepIfEqual(current, n.value.data ?? []));
@@ -217,6 +218,9 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') loadNotifications().catch(() => {});
     });
+    const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+      if (available && AppState.currentState === 'active') load().catch(() => {});
+    });
     const refreshWhenVisible = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         loadNotifications().catch(() => {});
@@ -231,6 +235,7 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
       clearInterval(timer);
       clearInterval(weatherTimer);
       appStateSubscription.remove();
+      unsubscribeNetwork();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('focus', refreshWhenVisible);
         window.removeEventListener('online', refreshWhenVisible);
@@ -261,8 +266,7 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
     ?? require('../../assets/Calamba_City_Hall_(Chipeco_Ave.,_Calamba,_Laguna)(2018-08-21).jpg');
   const heroHeight = Math.round(126 * designScale);
   const heroImageWidth = Math.round(heroHeight * (328 / 226));
-  const pageMaxWidth = isWebDesktop ? WEB_DESKTOP_CONTENT_WIDTH : 720;
-  const heroWidth = Math.min(pageMaxWidth, Math.max(0, screenWidth - (horizontalPadding * 2)));
+  const heroWidth = Math.min(720, Math.max(0, screenWidth - (horizontalPadding * 2)));
   const heroCopyLeft = 13 * designScale;
   const heroSealWidth = 116 * designScale;
   const heroCopyWidth = dashboardSeal
@@ -374,7 +378,7 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load(true).catch(() => {});
+    await load().catch(() => {});
     setRefreshing(false);
   };
 
@@ -551,17 +555,19 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
         <TouchableOpacity
           activeOpacity={0.88}
           onPress={() => navigation.navigate('Weather' as never)}
-          style={[st.barangayHero, { height: heroHeight, maxWidth: pageMaxWidth }]}
+          style={[st.barangayHero, { height: heroHeight }]}
         >
             <Image
               source={visual.backgroundSource}
               resizeMode="cover"
+              resizeMethod="resize"
               style={st.heroWeatherBackdrop}
             />
             <View pointerEvents="none" style={st.heroWeatherScrim} />
             <Image
               source={barangayHero}
               resizeMode="cover"
+              resizeMethod="resize"
               style={dashboardSeal
                 ? [st.barangaySeal, { width: 116 * designScale, height: 116 * designScale, right: 3 * designScale, top: 0 }]
                 : [st.heroImage, { width: heroImageWidth }]}
@@ -606,7 +612,6 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
         </TouchableOpacity>
 
         <View style={[st.contentPanel, {
-          maxWidth: pageMaxWidth,
           paddingBottom: 72 * designScale,
           marginTop: 6 * designScale,
         }]}>
@@ -830,7 +835,7 @@ const st = StyleSheet.create({
     backgroundColor: editorial.accent,
   },
   updateDetailDoneText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
-  scrollContent: { flexGrow: 1, width: '100%', boxSizing: 'border-box', backgroundColor: editorial.background },
+  scrollContent: { flexGrow: 1, width: '100%', backgroundColor: editorial.background },
 
   barangayHero: {
     width: '100%', maxWidth: 720, alignSelf: 'center',

@@ -12,6 +12,21 @@
         "buildType": "apk"
       }
     },
+    "performance": {
+      "channel": "performance-test",
+      "environment": "preview",
+      "distribution": "internal",
+      "credentialsSource": "remote",
+      "env": {
+        "CDRRMD_PERFORMANCE_TEST": "true",
+        "EXPO_PUBLIC_PERFORMANCE_DIAGNOSTICS": "true",
+        "EXPO_PUBLIC_API_URL": "https://cdrrmd-backend-staging.vercel.app",
+        "CDRRMD_EXPECTED_STAGING_API_HOST": "cdrrmd-backend-staging.vercel.app"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
       "channel": "production",
       "environment": "production",
@@ -19,11 +34,6 @@
       "android": {
         "buildType": "apk"
       }
-    },
-    "production-v10-performance": {
-      "extends": "production",
-      "channel": "production-v10-performance",
-      "environment": "production"
     }
   }
 }

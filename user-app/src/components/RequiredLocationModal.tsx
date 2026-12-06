@@ -57,7 +57,7 @@ export default function RequiredLocationModal({ loading, message, activeSession 
             <MaterialCommunityIcons name={testModeEnabled ? 'toggle-switch' : 'toggle-switch-off-outline'} size={24} color={testModeEnabled ? '#991b1b' : '#475569'} />
             <View style={styles.testModeCopy}>
               <Text style={styles.testModeTitle}>{Platform.OS === 'web' ? 'Testing Mode' : 'Test Mode'}: {testModeEnabled ? 'On' : 'Off'}</Text>
-              <Text style={styles.testModeHelp}>{Platform.OS === 'web' ? 'For authorized testing outside the six supported barangays. Rescue requests are real.' : 'Allows a real rescue request outside the six normal service areas. It is not a simulation.'}</Text>
+              <Text style={styles.testModeHelp}>{Platform.OS === 'web' ? 'For authorized testing outside the six supported barangays.' : 'Allows app access outside the six barangays for testing.'}</Text>
             </View>
           </TouchableOpacity>
           <Text style={styles.requiredNote}>

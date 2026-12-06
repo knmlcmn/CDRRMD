@@ -1,9 +1,8 @@
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
-import { beginPerformanceStage, endPerformanceStage } from '../utils/performanceDiagnosticsCore';
-import { validateRescueGpsObservation } from './rescueLocationContract';
+import { canReuseWebRescueLocation, type WebLocationFix } from './residentRescuePerformance';
 
-export type LiveLocation = { latitude: number; longitude: number; capturedAt: number; accuracyMeters?: number | null };
+export type LiveLocation = WebLocationFix;
 export type LiveLocationSubscription = { remove: () => void };
 
 export type LocationAccessResult =
@@ -16,23 +15,15 @@ function toLiveLocation(position: Location.LocationObject): LiveLocation {
   return {
     latitude: position.coords.latitude,
     longitude: position.coords.longitude,
+    accuracyMeters: position.coords.accuracy ?? undefined,
     capturedAt: position.timestamp,
-    accuracyMeters: position.coords.accuracy,
   };
 }
 
-async function withLocationTimeout<T>(request: Promise<T>, ms: number) {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
-  try {
-    return await Promise.race([
-      request,
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('LOCATION_TIMEOUT')), ms);
-      }),
-    ]);
-  } finally {
-    if (timeout) clearTimeout(timeout);
-  }
+function timeoutAfter(ms: number) {
+  return new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error('LOCATION_TIMEOUT')), ms);
+  });
 }
 
 function permissionMessage(canAskAgain: boolean) {
@@ -52,22 +43,15 @@ async function requestWebLocation(): Promise<LocationAccessResult> {
 
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const location: LiveLocation = {
+      (position) => resolve({
+        ok: true,
+        location: {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
-          capturedAt: position.timestamp,
           accuracyMeters: position.coords.accuracy,
-        };
-        if (!validateRescueGpsObservation(location).ok) {
-          resolve({ ok: false, message: 'Valid GPS coordinates could not be detected. Keep Location on and try again.' });
-          return;
-        }
-        resolve({
-          ok: true,
-          location,
-        });
-      },
+          capturedAt: position.timestamp,
+        },
+      }),
       (error) => resolve({
         ok: false,
         message: error.code === error.PERMISSION_DENIED
@@ -80,10 +64,7 @@ async function requestWebLocation(): Promise<LocationAccessResult> {
 }
 
 /** Permission alone is insufficient when the device location service is off. */
-export async function requireLiveLocation(
-  requestPermission: boolean,
-  options: { requireCurrentPosition?: boolean } = {},
-): Promise<LocationAccessResult> {
+export async function requireLiveLocation(requestPermission: boolean): Promise<LocationAccessResult> {
   try {
     // Calling the browser geolocation API directly from the modal button is
     // what triggers the browser/device permission prompt on the web build.
@@ -91,19 +72,15 @@ export async function requireLiveLocation(
       return await requestWebLocation();
     }
 
-    const permissionMarker = beginPerformanceStage('location-permission-readiness');
     const permission = requestPermission
       ? await Location.requestForegroundPermissionsAsync()
       : await Location.getForegroundPermissionsAsync();
-    endPerformanceStage(permissionMarker, { success: permission.status === 'granted' });
 
     if (permission.status !== 'granted') {
       return { ok: false, message: permissionMessage(permission.canAskAgain) };
     }
 
-    const servicesMarker = beginPerformanceStage('location-services-readiness');
     const servicesEnabled = await Location.hasServicesEnabledAsync();
-    endPerformanceStage(servicesMarker, { success: servicesEnabled });
     if (!servicesEnabled) {
       return {
         ok: false,
@@ -111,50 +88,83 @@ export async function requireLiveLocation(
       };
     }
 
-    // Both portals maintain a location watcher. Rescue actions request a
-    // current observation, while ordinary readiness checks may reuse a recent
-    // fix. Accuracy and capture time remain advisory metadata.
-    if (!options.requireCurrentPosition) {
-      const cacheMarker = beginPerformanceStage('location-cache-readiness');
-      const recent = await Location.getLastKnownPositionAsync({
-        maxAge: 30_000,
-        requiredAccuracy: 200,
-      }).catch(() => null);
-      endPerformanceStage(cacheMarker, { success: Boolean(recent) });
-      if (recent) {
-        const location = toLiveLocation(recent);
-        if (validateRescueGpsObservation(location).ok) return { ok: true, location };
+    // Both portals maintain a location watcher. Reuse its recent accurate fix
+    // before waking GPS and waiting for another satellite/network position.
+    const recent = await Location.getLastKnownPositionAsync({
+      maxAge: 30_000,
+      requiredAccuracy: 200,
+    }).catch(() => null);
+    if (recent) return { ok: true, location: toLiveLocation(recent) };
+
+    const position = await Promise.race([
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        mayShowUserSettingsDialog: true,
+      }),
+      timeoutAfter(LOCATION_TIMEOUT_MS),
+    ]);
+
+    return { ok: true, location: toLiveLocation(position) };
+  } catch (error: any) {
+    // Android can keep showing a valid map position while a later one-shot GPS
+    // request waits for a new satellite fix. Keep using a recent OS-cached fix
+    // instead of incorrectly treating that temporary timeout as no location.
+    if (Platform.OS !== 'web') {
+      try {
+        const cached = await Location.getLastKnownPositionAsync({
+          maxAge: 120000,
+          requiredAccuracy: 2000,
+        });
+        if (cached) return { ok: true, location: toLiveLocation(cached) };
+      } catch {
+        // Fall through to the actionable error below.
       }
     }
-
-    const currentMarker = beginPerformanceStage('location-current-position');
-    let position: Location.LocationObject;
-    try {
-      position = await withLocationTimeout(
-        Location.getCurrentPositionAsync({
-          accuracy: options.requireCurrentPosition ? Location.Accuracy.High : Location.Accuracy.Balanced,
-          mayShowUserSettingsDialog: true,
-        }),
-        LOCATION_TIMEOUT_MS,
-      );
-      endPerformanceStage(currentMarker);
-    } catch (error) {
-      endPerformanceStage(currentMarker, { success: false });
-      throw error;
-    }
-
-    const location = toLiveLocation(position);
-    if (!validateRescueGpsObservation(location).ok) {
-      return { ok: false, message: 'Valid GPS coordinates could not be detected. Keep Location on and try again.' };
-    }
-    return { ok: true, location };
-  } catch (error: any) {
     const rawMessage = String(error?.message || '').toLowerCase();
     return {
       ok: false,
       message: rawMessage.includes('location_timeout')
         ? 'A live location could not be detected. Make sure location is turned on, then select Try Again.'
         : 'Location is unavailable. Turn on device location and allow access for this app, then select Try Again.',
+    };
+  }
+}
+
+/**
+ * Acquires the authoritative fix used for emergency routing. Unlike the
+ * preliminary screen position this asks Android for a current fix, then only
+ * accepts a very recent accurate cached fix if the provider temporarily fails.
+ */
+export async function requireEmergencyRoutingLocation(recentLocation?: LiveLocation | null): Promise<LocationAccessResult> {
+  if (Platform.OS === 'web') {
+    if (canReuseWebRescueLocation(recentLocation)) return { ok: true, location: recentLocation! };
+    return requestWebLocation();
+  }
+  try {
+    const permission = await Location.getForegroundPermissionsAsync();
+    if (permission.status !== 'granted') {
+      return { ok: false, message: permissionMessage(permission.canAskAgain) };
+    }
+    if (!(await Location.hasServicesEnabledAsync())) {
+      return { ok: false, message: 'Your device location is turned off. Turn it on before calculating an emergency route.' };
+    }
+    const position = await Promise.race([
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+        mayShowUserSettingsDialog: true,
+      }),
+      timeoutAfter(LOCATION_TIMEOUT_MS),
+    ]);
+    return { ok: true, location: toLiveLocation(position) };
+  } catch {
+    const recent = await Location.getLastKnownPositionAsync({
+      maxAge: 30_000,
+      requiredAccuracy: 100,
+    }).catch(() => null);
+    if (recent) return { ok: true, location: toLiveLocation(recent) };
+    return {
+      ok: false,
+      message: 'A sufficiently recent and accurate location could not be validated. Move to an open area, then try again.',
     };
   }
 }
@@ -175,8 +185,8 @@ export async function watchLiveLocation(
   return Location.watchPositionAsync(
     {
       accuracy: Location.Accuracy.Balanced,
-      timeInterval: 15000,
-      distanceInterval: 0,
+      timeInterval: 5000,
+      distanceInterval: 3,
       mayShowUserSettingsDialog: true,
     },
     (position) => onLocation(toLiveLocation(position)),

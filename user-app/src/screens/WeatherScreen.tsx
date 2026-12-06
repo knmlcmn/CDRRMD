@@ -19,16 +19,35 @@ import {
   weatherAdvice,
   weatherIconFromCode,
 } from '../components/WeatherMetricArtwork';
-import {
-  getCityForecastWeather,
-  getCityWeatherSnapshot,
-  type CityWeatherSnapshot,
-} from '../services/weatherService';
+import { getCityForecastWeather } from '../services/weatherService';
 import { getWeatherVisualByCode } from '../utils/weatherVisual';
-import { useResponsiveLayout, WEB_DESKTOP_CONTENT_WIDTH } from '../utils/responsive';
+import { useResponsiveLayout } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
+import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
 
-type WeatherResponse = CityWeatherSnapshot;
+type WeatherResponse = {
+  current?: {
+    time?: string;
+    temperature_2m?: number;
+    relative_humidity_2m?: number;
+    wind_speed_10m?: number;
+    weather_code?: number;
+  };
+  hourly?: {
+    time?: string[];
+    wind_speed_10m?: number[];
+    weather_code?: number[];
+    precipitation?: number[];
+    precipitation_probability?: number[];
+  };
+  daily?: {
+    time?: string[];
+    weather_code?: number[];
+    wind_speed_10m_max?: number[];
+    precipitation_sum?: number[];
+    precipitation_probability_max?: number[];
+  };
+};
 
 type HourlyForecastRow = {
   key: string;
@@ -85,16 +104,16 @@ function forecastCondition(code?: number) {
 
 export default function WeatherScreen() {
   const isFocused = useIsFocused();
-  const { uiScale: scale, horizontalPadding, isWebDesktop } = useResponsiveLayout();
-  const pageMaxWidth = isWebDesktop ? WEB_DESKTOP_CONTENT_WIDTH : 720;
-  const [initialSnapshot] = useState(() => getCityWeatherSnapshot());
-  const [data, setData] = useState<WeatherResponse | null>(() => initialSnapshot.data);
-  const [loading, setLoading] = useState(() => !initialSnapshot.data);
+  const { uiScale: scale, horizontalPadding } = useResponsiveLayout();
+  const [data, setData] = useState<WeatherResponse | null>(null);
+  const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
 
   const fetchWeather = useCallback(async () => {
-    setRefreshing(true);
+    if (!isNetworkAvailable()) {
+      setLoading(false);
+      return;
+    }
     try {
       const next = await getCityForecastWeather();
       if (next) setData((current) => keepIfEqual(current, next));
@@ -103,7 +122,6 @@ export default function WeatherScreen() {
       setHasError(true);
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
@@ -116,9 +134,13 @@ export default function WeatherScreen() {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') fetchWeather();
     });
+    const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+      if (available && AppState.currentState === 'active') fetchWeather();
+    });
     return () => {
       clearInterval(timer);
       subscription.remove();
+      unsubscribeNetwork();
     };
   }, [fetchWeather, isFocused]);
 
@@ -191,42 +213,27 @@ export default function WeatherScreen() {
     <View style={st.root}>
       <DashboardHeader />
 
-      {hasError ? (
-        <View style={st.staleBanner}>
-          <Text style={st.staleText}>Showing the last available forecast. Live refresh failed.</Text>
-        </View>
-      ) : refreshing ? (
-        <View style={st.staleBanner}>
-          <Text style={st.staleText}>Refreshing weather in the background…</Text>
-        </View>
-      ) : null}
-
       <ScrollView contentContainerStyle={[st.scrollContent, { paddingHorizontal: horizontalPadding }]}>
         <ImageBackground
           source={visual.backgroundSource}
           resizeMode="cover"
-          style={[st.hero, { maxWidth: pageMaxWidth, height: 126 * scale }]}
+          style={[st.hero, { height: 126 * scale, paddingHorizontal: 13 * scale, paddingTop: 13 * scale }]}
           imageStyle={st.heroBackgroundImage}
         >
           <View pointerEvents="none" style={st.heroScrim} />
-          <View
-            pointerEvents="box-none"
-            style={[st.heroForeground, { paddingHorizontal: 13 * scale, paddingTop: 13 * scale }]}
-          >
-            <View style={st.heroCopy}>
-              <Text style={[st.heroTitle, { fontSize: 12 * scale, lineHeight: 14 * scale }]}>Current Weather Estimate</Text>
-              <Text style={[st.heroLocation, { fontSize: 7 * scale, marginTop: 2 * scale }]}>Calamba City, Laguna</Text>
-              <Text style={[st.heroTemp, { fontSize: 27 * scale, lineHeight: 32 * scale, marginTop: 7 * scale }]}>
-                {currentTemperature ?? '--'}°C
-              </Text>
-              <View style={[st.metricRow, { marginTop: 3 * scale }]}>
-                <View style={st.metric}>
-                  <View style={st.metricValue}>
-                    <WeatherConditionArtwork name={weatherIconFromCode(activeWeatherCode)} scale={scale} />
-                    <Text style={[st.metricText, { fontSize: 6 * scale }]}>{visual.condition}</Text>
-                  </View>
-                  <MetricAccent type="weather" scale={scale} />
+          <View style={st.heroCopy}>
+            <Text style={[st.heroTitle, { fontSize: 12 * scale, lineHeight: 14 * scale }]}>Current Weather Estimate</Text>
+            <Text style={[st.heroLocation, { fontSize: 7 * scale, marginTop: 2 * scale }]}>Calamba City, Laguna</Text>
+            <Text style={[st.heroTemp, { fontSize: 27 * scale, lineHeight: 32 * scale, marginTop: 7 * scale }]}>
+              {currentTemperature ?? '--'}°C
+            </Text>
+            <View style={[st.metricRow, { marginTop: 3 * scale }]}>
+              <View style={st.metric}>
+                <View style={st.metricValue}>
+                  <WeatherConditionArtwork name={weatherIconFromCode(activeWeatherCode)} scale={scale} />
+                  <Text style={[st.metricText, { fontSize: 6 * scale }]}>{visual.condition}</Text>
                 </View>
+                <MetricAccent type="weather" scale={scale} />
               </View>
             </View>
           </View>
@@ -236,7 +243,6 @@ export default function WeatherScreen() {
         </ImageBackground>
 
         <View style={[st.contentPanel, {
-          maxWidth: pageMaxWidth,
           paddingBottom: 72 * scale,
         }]}>
           <Text style={[st.sectionTitle, { fontSize: 10 * scale, marginTop: 6 * scale, marginBottom: 4 * scale }]}>Current Estimates</Text>
@@ -278,8 +284,8 @@ export default function WeatherScreen() {
                 initialNumToRender={6}
                 maxToRenderPerBatch={6}
                 windowSize={5}
-                removeClippedSubviews={!isWebDesktop}
-                showsHorizontalScrollIndicator={isWebDesktop}
+                removeClippedSubviews
+                showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 8 * scale }}
               />
             </>
@@ -320,13 +326,10 @@ const st = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: editorial.background, paddingHorizontal: 24 },
   errorTitle: { color: '#181818', fontSize: 18, fontWeight: '800', marginTop: 12 },
   errorBody: { color: '#585858', fontSize: 14, textAlign: 'center', marginTop: 6 },
-  staleBanner: { backgroundColor: '#eef6fb', borderBottomWidth: 1, borderBottomColor: '#c8dce8', paddingHorizontal: 14, paddingVertical: 6 },
-  staleText: { color: '#36576d', fontSize: 11, textAlign: 'center', fontWeight: '600' },
-  scrollContent: { flexGrow: 1, width: '100%', boxSizing: 'border-box', backgroundColor: editorial.background },
+  scrollContent: { flexGrow: 1, width: '100%', backgroundColor: editorial.background },
   hero: { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: '#dbeafe', flexDirection: 'row', marginTop: 10, borderRadius: 14, overflow: 'hidden' },
   heroBackgroundImage: { opacity: 0.48 },
   heroScrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(255,255,255,0.42)' },
-  heroForeground: { ...StyleSheet.absoluteFillObject },
   heroCopy: { zIndex: 1, maxWidth: '68%' },
   heroTitle: { color: editorial.ink, fontWeight: '800', includeFontPadding: false },
   heroLocation: { color: editorial.muted, fontWeight: '700', includeFontPadding: false },

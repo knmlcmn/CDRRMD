@@ -1,7 +1,7 @@
 export type RoutePoint = { latitude: number; longitude: number };
 
 export const ROUTE_REFRESH_MIN_DISTANCE_METERS = 25;
-export const ROUTE_REFRESH_MAX_AGE_MS = 30_000;
+export const ROUTE_REFRESH_MAX_AGE_MS = 10_000;
 
 function toRadians(value: number) {
   return value * Math.PI / 180;

@@ -26,8 +26,6 @@ type RescueReport = {
   created_at?: string;
   updated_at?: string;
   assigned_team?: string | null;
-  assigned_barangay?: string | null;
-  outside_normal_service_area?: boolean;
   decline_explanation?: string | null;
   evacuation_area_id?: number | null;
   evacuation_area_name?: string | null;
@@ -114,7 +112,8 @@ export default function RescueStatusScreen() {
     syncInFlightRef.current = true;
 
     try {
-      const rows = await api.get('/reports/mine').then((res) => (Array.isArray(res.data) ? res.data : []));
+      const rows = await api.get('/reports/rescue-summary', { params: { reportId } })
+        .then((res) => (Array.isArray(res.data) ? res.data : []));
       const selected = rows.find((item: any) => Number(item?.id) === reportId);
       if (!selected) {
         setError('Rescue report not found.');
@@ -256,6 +255,8 @@ export default function RescueStatusScreen() {
   const hasDispatchedResponder = Boolean(report?.responder_acknowledged_at);
   const showLiveResponseDetails = status !== 'resolved';
   const showRouteMetrics = status === 'accepted' || status === 'in_progress';
+  const routeDistanceLabel = report?.picked_up_at ? 'Distance to evacuation center' : 'Rescue team distance';
+  const routeTimeLabel = report?.picked_up_at ? 'Estimated travel time to evacuation center' : 'Estimated rescue team arrival';
 
   const progressRatio = useMemo(() => {
     if (status === 'accepted') {
@@ -271,26 +272,20 @@ export default function RescueStatusScreen() {
   }, [status]);
 
   const statusLabel = useMemo(() => {
-    if (Platform.OS === 'web') {
-      if (status === 'accepted') return report?.responder_acknowledged_at ? 'Rescue team is on the way' : 'A rescue team has been assigned';
-      if (status === 'in_progress') return report?.picked_up_at ? 'Traveling to the evacuation center' : 'Rescue in progress';
-      if (status === 'resolved') return 'Completed';
-      if (status === 'declined') return 'Request could not be accepted';
-      return 'Request sent — waiting for review';
-    }
     if (status === 'accepted') {
+      if (Platform.OS === 'web') return report?.responder_acknowledged_at ? 'Rescue team is on the way' : 'A rescue team has been assigned';
       return report?.assigned_team && !report?.responder_acknowledged_at ? 'Awaiting Responder Acknowledgment' : 'Responder En Route';
     }
     if (status === 'in_progress') {
-      return 'In Progress';
+      return Platform.OS === 'web' ? report?.picked_up_at ? 'Traveling to the evacuation center' : 'Rescue in progress' : 'In Progress';
     }
     if (status === 'resolved') {
-      return 'Resolved';
+      return Platform.OS === 'web' ? 'Completed' : 'Resolved';
     }
     if (status === 'declined') {
-      return 'Declined';
+      return Platform.OS === 'web' ? 'Request could not be accepted' : 'Declined';
     }
-    return 'Pending Validation';
+    return Platform.OS === 'web' ? 'Request sent — waiting for review' : 'Pending Validation';
   }, [report?.assigned_team, report?.picked_up_at, report?.responder_acknowledged_at, status]);
 
   const reportCode = report?.report_code || (report ? `RPT-${String(report.id).padStart(6, '0')}` : '-');
@@ -372,9 +367,6 @@ export default function RescueStatusScreen() {
     recenterUserRequestId: recenterRequestId,
   }), [incidentLocation, recenterRequestId, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, trackerEvacuationAreas, userLocation]);
 
-  const routeDistanceLabel = report?.picked_up_at ? 'Distance to evacuation center' : 'Rescue team distance';
-  const routeTimeLabel = report?.picked_up_at ? 'Estimated travel time to evacuation center' : 'Estimated rescue team arrival';
-
   const recenterOnUser = useCallback(async () => {
     if (locatingUser) return;
     setLocatingUser(true);
@@ -411,7 +403,6 @@ export default function RescueStatusScreen() {
         {error ? <Text style={st.errorText}>{error}</Text> : null}
 
         <View style={st.mainCard}>
-          {report?.outside_normal_service_area ? <Text style={st.outsideAreaWarning}>OUTSIDE NORMAL SERVICE AREA — this is a real request handled by Barangay {report.assigned_barangay || 'the selected service barangay'}. Response availability is not guaranteed.</Text> : null}
           <View style={[st.topRow, isSmall && st.topRowSmall]}>
             <Text style={st.statusText}>Status: <Text style={st.statusStrong}>{statusLabel}</Text></Text>
             {showRouteMetrics ? <Text style={st.etaText}>{Platform.OS === 'web' ? `${routeTimeLabel}: ` : ''}{etaMinutes ? `${Math.max(1, etaMinutes - 1)} - ${etaMinutes + 3} mins` : '--'}</Text> : null}
@@ -531,7 +522,6 @@ const st = StyleSheet.create({
     borderWidth: 1,
     borderColor: editorial.border,
   },
-  outsideAreaWarning: { marginBottom: 12, padding: 10, borderRadius: 9, backgroundColor: '#fef2f2', color: '#991b1b', fontSize: 12, lineHeight: 17, fontWeight: '800' },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   topRowSmall: { alignItems: 'flex-start', flexDirection: 'column', gap: 5 },
   statusText: { color: '#1f8b30', fontSize: 18, fontWeight: '500' },

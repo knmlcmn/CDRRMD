@@ -5,6 +5,7 @@ import { editorial } from './EditorialTheme';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { api } from '../services/api';
+import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
 import {
   acknowledgeFloodEvent,
   type EventAcknowledgements,
@@ -68,12 +69,14 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
   const consecutiveSafeReadingsRef = useRef(0);
   const webAlertVisibleUntilRef = useRef(0);
   const timedOutWebAlertKeysRef = useRef(new Set<string>());
+  const onTestAccountRemovedRef = useRef(onTestAccountRemoved);
   const warningPulse = useRef(new Animated.Value(0)).current;
+  onTestAccountRemovedRef.current = onTestAccountRemoved;
 
   const checkAlerts = useCallback(async () => {
     // A slow request must be allowed to finish. Previously, the 1.5-second
     // timer could continuously supersede responses before any modal rendered.
-    if (checkInFlightRef.current || AppState.currentState !== 'active') return;
+    if (checkInFlightRef.current || AppState.currentState !== 'active' || !isNetworkAvailable()) return;
     checkInFlightRef.current = true;
     const now = Date.now();
     const shouldRefreshNotifications = now - lastNotificationCheckAtRef.current >= NOTIFICATION_POLL_INTERVAL_MS;
@@ -239,6 +242,21 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
     ? `${alert.live_event_key || alert.notification_event_key || alert.id}:${normalizeFloodSeverity(alert.severity)}`
     : '';
 
+  const closeAlert = useCallback(async (current: FloodNotification) => {
+    setAlert((visibleAlert) => visibleAlert === current ? null : visibleAlert);
+    const severity = normalizeFloodSeverity(current.severity);
+    acknowledgeFloodEvent(acknowledgedEventsRef.current, current.live_event_key, severity);
+    acknowledgeFloodEvent(acknowledgedEventsRef.current, current.notification_event_key, severity);
+    if (current.id === null) return;
+    // Update the local cache before awaiting the network so the two-second
+    // sensor poll cannot select the same notification while PATCH is pending.
+    cachedNotificationsRef.current = cachedNotificationsRef.current.map((item) => (
+      item.id === current.id ? { ...item, read_at: new Date().toISOString() } : item
+    ));
+    const response = await api.patch(`/reports/notifications/${current.id}/read`).catch(() => null);
+    if (response?.data?.accountDeleted) await onTestAccountRemovedRef.current?.();
+  }, []);
+
   useEffect(() => {
     let locationSubscription: Location.LocationSubscription | null = null;
     let active = true;
@@ -277,6 +295,9 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') checkAlerts().catch(() => {});
     });
+    const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+      if (available && AppState.currentState === 'active') checkAlerts().catch(() => {});
+    });
     const refreshWhenVisible = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         checkAlerts().catch(() => {});
@@ -291,6 +312,7 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
       active = false;
       clearInterval(timer);
       appStateSubscription.remove();
+      unsubscribeNetwork();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('focus', refreshWhenVisible);
         window.removeEventListener('online', refreshWhenVisible);
@@ -340,23 +362,7 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
 
   async function dismiss() {
     const current = alert;
-    setAlert(null);
-    if (current) {
-      const severity = normalizeFloodSeverity(current.severity);
-      acknowledgeFloodEvent(acknowledgedEventsRef.current, current.live_event_key, severity);
-      acknowledgeFloodEvent(acknowledgedEventsRef.current, current.notification_event_key, severity);
-      if (current.id === null) return;
-      // Update the local cache before awaiting the network so the two-second
-      // sensor poll cannot select the same notification while PATCH is pending.
-      cachedNotificationsRef.current = cachedNotificationsRef.current.map((item) => (
-        item.id === current.id ? { ...item, read_at: new Date().toISOString() } : item
-      ));
-      const response = await api.patch(`/reports/notifications/${current.id}/read`).catch(() => null);
-      if (response?.data?.accountDeleted) {
-        await onTestAccountRemoved?.();
-        return;
-      }
-    }
+    if (current) await closeAlert(current);
   }
 
   async function sendRescue() {
@@ -406,14 +412,16 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
             <Text style={[styles.emergencyLabel, compact && styles.emergencyLabelCompact]}>EMERGENCY FLOOD ALERT</Text>
             <View style={[styles.risingRow, compact && styles.risingRowCompact]}>
               <MaterialCommunityIcons name="waves-arrow-up" size={compact ? 15 : 18} color="#ffffff" />
-              <Text style={[styles.risingText, compact && styles.risingTextCompact]}>{Platform.OS === 'web' ? 'WATER LEVEL IS RISING' : 'WATER LEVELS ARE RISING'}</Text>
+              <Text style={[styles.risingText, compact && styles.risingTextCompact]}>WATER LEVELS ARE RISING</Text>
             </View>
           </View>
 
           <View style={[styles.content, compact && styles.contentCompact]}>
             <View style={[styles.severityBadge, { backgroundColor: high ? '#fee4e2' : '#fef3c7' }]}>
               <View style={[styles.severityDot, { backgroundColor: accent }]} />
-              <Text style={[styles.level, { color: dangerDark }]}>{high ? 'DANGEROUS WATER LEVEL' : 'ELEVATED WATER LEVEL'}</Text>
+              <Text style={[styles.level, { color: dangerDark }]}>{Platform.OS === 'web'
+                ? high ? 'DANGEROUS WATER LEVEL' : 'WATER LEVEL IS RISING'
+                : high ? 'DANGEROUS WATER LEVEL' : 'ELEVATED WATER LEVEL'}</Text>
             </View>
             <Text style={[styles.title, compact && styles.titleCompact, { color: dangerDark }]}>{advisoryTitle}</Text>
             <Text style={[styles.body, compact && styles.bodyCompact]}>{advisoryBody}</Text>

@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const weatherSource = readFileSync(`${import.meta.dirname}/../src/screens/WeatherScreen.tsx`, 'utf8');
+const rescueSource = readFileSync(`${import.meta.dirname}/../src/screens/RescueMapScreen.tsx`, 'utf8');
+const assignmentsSource = readFileSync(`${import.meta.dirname}/../src/rescuer/screens/AssignmentsScreen.tsx`, 'utf8');
+
+test('hourly weather uses a memoized virtualized list instead of eagerly mapping 168 cards', () => {
+  assert.match(weatherSource, /const HourlyForecastCard = memo/);
+  assert.match(weatherSource, /<FlatList/);
+  assert.match(weatherSource, /initialNumToRender=\{6\}/);
+  assert.match(weatherSource, /removeClippedSubviews/);
+  assert.doesNotMatch(weatherSource, /hourlyRows\.map\(/);
+});
+
+test('Request Rescue mounts the map WebView only while its screen is focused', () => {
+  assert.match(rescueSource, /const isScreenFocused = useIsFocused\(\)/);
+  assert.match(rescueSource, /isScreenFocused && !isMapFullscreen && mapVisualReady\s*\? <PlatformMap/);
+  assert.match(rescueSource, /isScreenFocused && mapVisualReady && isMapFullscreen \? <Modal/);
+  assert.match(rescueSource, /preserveState updateMessage=\{mapUpdateMessage\}/);
+});
+
+test('Request Rescue uses the lightweight resident rescue summary and network-aware polling', () => {
+  assert.match(rescueSource, /api\.get\('\/reports\/rescue-summary'/);
+  assert.doesNotMatch(rescueSource, /api\.get\('\/reports\/mine'/);
+  assert.match(rescueSource, /subscribeToNetworkAvailability/);
+  assert.match(rescueSource, /if \(!isNetworkAvailable\(\)\) return/);
+  assert.match(rescueSource, /requestStarted \? 4_000 : 30_000/);
+});
+
+test('rescuer routing is controlled, cancellable, and preserves a valid route while refreshing', () => {
+  assert.match(assignmentsSource, /shouldRefreshRoute/);
+  assert.match(assignmentsSource, /new AbortController\(\)/);
+  assert.match(assignmentsSource, /controller\.signal/);
+  assert.match(assignmentsSource, /current\.routeCoordinates\.length > 1/);
+});
+
+test('rescuer fullscreen mode excludes embedded and assignment-preview WebViews', () => {
+  assert.match(assignmentsSource, /!mapFullscreen && areasLoaded && location \? <PlatformMap/);
+  assert.match(assignmentsSource, /location && alertDestination && !mapFullscreen \? <View style=\{styles\.alertMap\}><PlatformMap/);
+  assert.match(assignmentsSource, /mapFullscreen && areasLoaded && location \? <PlatformMap/);
+});
+
+test('rescue submission revalidates location, barangay, capacity, and road route', () => {
+  assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(userLocation\)/);
+  assert.match(rescueSource, /handleSubmitRescue[\s\S]*assignAuthBarangayFromLocation/);
+  assert.match(rescueSource, /loadEvacuationAreas\(true, authoritativeBarangay, undefined, true\)/);
+  assert.match(rescueSource, /verifiedRoute = await fetchRoadRoute/);
+});
+
+test('notification rescue routing uses the reset one-person party size immediately', () => {
+  assert.match(rescueSource, /void beginRescueRequest\(1\)/);
+  assert.match(rescueSource, /const routingPartySize =/);
+  assert.match(rescueSource, /resolveBestRoadPlan\(authoritativeLocation, latestAreas, reportBarangay, routingPartySize/);
+});

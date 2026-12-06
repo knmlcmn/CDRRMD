@@ -1,7 +1,5 @@
-import { AppState } from 'react-native';
 import { api } from '../../services/api';
 import type { Assignment, AssignmentHistory, FloodReportLogPage, RescuerAccount, WaterLevelSensor } from '../types';
-import { createHeartbeatDispatcher } from './heartbeatDispatcher';
 
 export async function loadAssignments() {
   const { data } = await api.get<Assignment[]>('/rescuers/incidents/mine');
@@ -34,27 +32,16 @@ export function acknowledgeAssignment(backupRequestId: number) {
   return api.patch(`/backup-requests/${backupRequestId}/respond`);
 }
 
-const heartbeatDispatcher = createHeartbeatDispatcher(
-  () => api.post('/rescuers/presence/heartbeat'),
-  () => AppState.currentState === 'active',
-);
-
 export function sendHeartbeat() {
-  return heartbeatDispatcher.trigger();
+  return api.post('/rescuers/presence/heartbeat');
 }
 
-export function updateResponderLocation(
-  latitude: number,
-  longitude: number,
-  capturedAt: number,
-  accuracyMeters?: number | null,
-) {
+export function updateResponderLocation(latitude: number, longitude: number) {
   return api.patch<{
     pickupConfirmed?: boolean;
     rerouted?: boolean;
     evacuationAreaName?: string | null;
-    operationalException?: { code: string; message: string } | null;
-  }>('/rescuers/location', { latitude, longitude, capturedAt, accuracyMeters });
+  }>('/rescuers/location', { latitude, longitude });
 }
 
 export function updateMyProfile(payload: {

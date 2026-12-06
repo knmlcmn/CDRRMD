@@ -2,6 +2,7 @@ import { AppState } from 'react-native';
 import type { WaterLevelSensor } from '../types';
 import { createSharedPoller } from '../../utils/sharedPoller';
 import { loadWaterLevelSensors } from './rescuerService';
+import { isNetworkAvailable, subscribeToNetworkAvailability } from '../../services/networkState';
 
 function sensorSignature(sensors: WaterLevelSensor[]) {
   return sensors.map((sensor) => [
@@ -20,11 +21,12 @@ const monitor = createSharedPoller({
   load: loadWaterLevelSensors,
   signature: sensorSignature,
   intervalMs: 3_000,
-  isActive: () => AppState.currentState === 'active',
+  isActive: () => AppState.currentState === 'active' && isNetworkAvailable(),
 });
 
 let subscriberCount = 0;
 let appStateSubscription: { remove: () => void } | null = null;
+let unsubscribeNetwork: (() => void) | null = null;
 
 export function subscribeToWaterLevelSensors(
   listener: (sensors: WaterLevelSensor[]) => void,
@@ -33,6 +35,9 @@ export function subscribeToWaterLevelSensors(
   if (subscriberCount === 0) {
     appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void monitor.refresh();
+    });
+    unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+      if (available && AppState.currentState === 'active') void monitor.refresh();
     });
   }
   subscriberCount += 1;
@@ -47,6 +52,8 @@ export function subscribeToWaterLevelSensors(
     if (subscriberCount === 0) {
       appStateSubscription?.remove();
       appStateSubscription = null;
+      unsubscribeNetwork?.();
+      unsubscribeNetwork = null;
     }
   };
 }

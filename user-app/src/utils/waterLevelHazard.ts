@@ -17,7 +17,10 @@ const WATER_LEVEL_SENSOR_ASSIGNMENTS = [
   { id: 'waterSensor6', barangayName: 'Uwisan' },
 ] as const;
 
-const WATER_LEVEL_DATABASE_URL = 'https://capstone-4de76-default-rtdb.asia-southeast1.firebasedatabase.app';
+const WATER_LEVEL_DATABASE_URL = String(
+  process.env.EXPO_PUBLIC_FIREBASE_DATABASE_URL
+    || 'https://capstone-4de76-default-rtdb.asia-southeast1.firebasedatabase.app',
+).replace(/\/$/, '');
 
 export function buildHardwareFloodRuntimeScript() {
   return `

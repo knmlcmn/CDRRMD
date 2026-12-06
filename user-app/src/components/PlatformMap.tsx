@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Platform,
   StyleProp,
@@ -7,9 +7,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { logMapLifecycle, markInitializationEnd, markInitializationStart } from '../utils/performanceDiagnostics';
-
-let nextPlatformMapInstanceId = 0;
+import { markInitializationEnd, markInitializationStart } from '../utils/performanceDiagnostics';
 
 type PlatformMapProps = {
   html: string;
@@ -20,7 +18,7 @@ type PlatformMapProps = {
   updateMessage?: object | null;
 };
 
-function PlatformMap({
+export default function PlatformMap({
   html,
   baseUrl,
   style,
@@ -32,14 +30,7 @@ function PlatformMap({
   const webViewRef = useRef<WebView>(null);
   const lastPostedMessageRef = useRef('');
   const initialHtmlRef = useRef(html);
-  const initializationMarkerRef = useRef<ReturnType<typeof markInitializationStart>>(null);
-  const instanceIdRef = useRef(0);
-  const loadSequenceRef = useRef(0);
-  const updateMessageRef = useRef(updateMessage);
-  const onMessageRef = useRef(onMessage);
-  if (instanceIdRef.current === 0) instanceIdRef.current = ++nextPlatformMapInstanceId;
-  updateMessageRef.current = updateMessage;
-  onMessageRef.current = onMessage;
+  const initializationMarkerRef = useRef(markInitializationStart('PlatformMap/WebView'));
   const renderedHtml = preserveState ? initialHtmlRef.current : html;
   const nativeSource = useMemo(
     () => (baseUrl ? { html: renderedHtml, baseUrl } : { html: renderedHtml }),
@@ -47,45 +38,20 @@ function PlatformMap({
   );
 
   const postUpdate = useCallback((force = false) => {
-    const nextUpdate = updateMessageRef.current;
-    if (!nextUpdate) return;
-    const message = JSON.stringify(nextUpdate);
+    if (!updateMessage) return;
+    const message = JSON.stringify(updateMessage);
     if (!force && message === lastPostedMessageRef.current) return;
     lastPostedMessageRef.current = message;
     if (Platform.OS === 'web') {
-      iframeRef.current?.contentWindow?.postMessage(nextUpdate, '*');
+      iframeRef.current?.contentWindow?.postMessage(updateMessage, '*');
     } else {
       webViewRef.current?.postMessage(message);
     }
-  }, []);
+  }, [updateMessage]);
 
   useEffect(() => {
     if (preserveState) postUpdate();
-  }, [postUpdate, preserveState, updateMessage]);
-
-  useEffect(() => {
-    const instanceId = instanceIdRef.current;
-    logMapLifecycle('component-mount', instanceId, loadSequenceRef.current);
-    if (Platform.OS === 'web') {
-      initializationMarkerRef.current = markInitializationStart('PlatformMap/WebView');
-    }
-    return () => {
-      logMapLifecycle('component-unmount', instanceId, loadSequenceRef.current);
-      initializationMarkerRef.current = null;
-    };
-  }, []);
-
-  const handleMessageData = useCallback((data: string) => {
-    try {
-      const event = JSON.parse(data);
-      if (event?.type === 'map-lifecycle' && event.lifecycle === 'leaflet-ready') {
-        logMapLifecycle('leaflet-ready', instanceIdRef.current, loadSequenceRef.current);
-      }
-    } catch {
-      // Parent handlers still receive non-JSON WebView messages unchanged.
-    }
-    onMessageRef.current?.(data);
-  }, []);
+  }, [postUpdate, preserveState]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') {
@@ -101,7 +67,7 @@ function PlatformMap({
       }
 
       if (typeof event.data === 'string') {
-        handleMessageData(event.data);
+        onMessage?.(event.data);
       }
     };
 
@@ -110,24 +76,17 @@ function PlatformMap({
     return () => {
       window.removeEventListener('message', handleMessage);
     };
-  }, [handleMessageData]);
+  }, [onMessage]);
 
-  const handleNativeMessage = useCallback((event: WebViewMessageEvent) => {
-    handleMessageData(event.nativeEvent.data);
-  }, [handleMessageData]);
+  const handleNativeMessage = (event: WebViewMessageEvent) => {
+    onMessage?.(event.nativeEvent.data);
+  };
 
-  const handleLoadStart = useCallback(() => {
-    loadSequenceRef.current += 1;
-    initializationMarkerRef.current = markInitializationStart('PlatformMap/WebView');
-    logMapLifecycle('document-load-start', instanceIdRef.current, loadSequenceRef.current);
-  }, []);
-
-  const handleLoaded = useCallback(() => {
+  const handleLoaded = () => {
     markInitializationEnd(initializationMarkerRef.current);
     initializationMarkerRef.current = null;
-    logMapLifecycle('document-load-end', instanceIdRef.current, loadSequenceRef.current);
     postUpdate(true);
-  }, [postUpdate]);
+  };
 
   if (Platform.OS === 'web') {
     return (
@@ -162,15 +121,12 @@ function PlatformMap({
         setBuiltInZoomControls={false}
         mixedContentMode="always"
         onMessage={handleNativeMessage}
-        onLoadStart={handleLoadStart}
         onLoadEnd={handleLoaded}
         style={styles.webView}
       />
     </View>
   );
 }
-
-export default memo(PlatformMap);
 
 const styles = StyleSheet.create({
   container: {

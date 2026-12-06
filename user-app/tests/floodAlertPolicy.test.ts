@@ -78,6 +78,18 @@ test('a new relevant emergency still triggers', () => {
   assert.equal(eligible.length, 1);
 });
 
+test('both moderate and high notifications can initiate the rescue workflow', () => {
+  for (const severity of ['moderate', 'high']) {
+    const eligible = selectEligibleFloodNotifications({
+      notifications: [notification({ severity })],
+      residentBarangay: 'Palingon',
+      suppressedIds: new Set<number>(),
+      acknowledgements: new Map(),
+    });
+    assert.equal(eligible.length, 1, `${severity} should remain rescue-eligible`);
+  }
+});
+
 test('severity escalation re-alerts but unchanged or lower severity does not', () => {
   const acknowledgements = new Map();
   const eventKey = liveFloodEventKey('waterSensor1');

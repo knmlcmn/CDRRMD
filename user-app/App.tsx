@@ -26,19 +26,13 @@ import {
   SessionData,
 } from './src/services/session';
 import { AppProfile, ensureAccountForSession, patchAccountProfile } from './src/services/appAccount';
-import { applyAuthoritativeJurisdiction } from './src/services/authJurisdiction';
 import {
   assignAuthBarangayFromLocation,
   getAuthMe,
-  logoutAuthSession,
   putAuthMe,
   setApiAuthorizationToken,
   setAuthFailureHandler,
 } from './src/services/api';
-import {
-  handleAuthFailureForSession,
-  handleAuthFailureIfSessionActive,
-} from './src/services/authRequestPolicy';
 import ResidentFloodAlert from './src/components/ResidentFloodAlert';
 import RequiredLocationModal from './src/components/RequiredLocationModal';
 import LogoutConfirmationModal from './src/components/LogoutConfirmationModal';
@@ -48,19 +42,17 @@ import { loadTestMode, saveTestMode } from './src/services/testMode';
 import RescuerPortal from './src/rescuer/RescuerPortal';
 import type { ResponderRole } from './src/rescuer/types';
 import {
-  beginResidentPushNotificationSession,
   registerResidentPushNotifications,
   subscribeToPushTokenChanges,
   unregisterResidentPushNotifications,
 } from './src/services/pushNotifications';
 import {
-  beginPerformanceStage,
-  endPerformanceStage,
   logRuntimeDiagnostics,
   markNavigationSettled,
   markNavigationStart,
   startJsStallMonitor,
 } from './src/utils/performanceDiagnostics';
+import { isNetworkAvailable, subscribeToNetworkAvailability } from './src/services/networkState';
 
 function isBlank(value?: string | null) {
   return !String(value ?? '').trim();
@@ -202,46 +194,9 @@ function NavigationTabButton({ name, focused, scale, onPress }: NavigationTabBut
 }
 
 function UserTabBar({ state, navigation }: BottomTabBarProps) {
-  const { width, uiScale: scale, isWebDesktop } = useResponsiveLayout();
+  const { width, uiScale: scale } = useResponsiveLayout();
 
   if (state.routes[state.index]?.name === 'Rescue Status') return null;
-
-  if (isWebDesktop) {
-    return (
-      <View style={styles.desktopNavShell}>
-        <View style={styles.desktopNavBrand}>
-          <Text style={styles.desktopNavBrandText}>CDRRMD</Text>
-          <Text style={styles.desktopNavBrandSub}>RESIDENT PORTAL</Text>
-        </View>
-        <View style={styles.desktopNavItems}>
-          {state.routes.filter((route) => route.name !== 'Rescue Status').map((route) => {
-            const focused = state.routes[state.index]?.key === route.key;
-            const isSos = route.name === 'SOS';
-            return (
-              <Pressable
-                key={route.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: focused }}
-                onPress={() => {
-                  const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-                  if (!focused && !event.defaultPrevented) {
-                    markNavigationStart(route.name);
-                    navigation.navigate(route.name);
-                  }
-                }}
-                style={[styles.desktopNavItem, focused && styles.desktopNavItemActive, isSos && styles.desktopNavItemSos]}
-              >
-                {isSos
-                  ? <SosNavigationIcon selected={focused} scale={1.2} />
-                  : <NavigationIcon name={route.name as NavigationIconName} selected={focused} scale={1.2} />}
-                <Text style={[styles.desktopNavLabel, focused && styles.desktopNavLabelActive]}>{route.name}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-    );
-  }
 
   return (
     <View style={[styles.tabBarShell, {
@@ -291,7 +246,7 @@ export default function App() {
 
 function AppContent() {
   const RescueStatusScreen = require('./src/screens/RescueStatusScreen').default;
-  const { uiScale, isWebDesktop } = useResponsiveLayout();
+  const { uiScale } = useResponsiveLayout();
   const [booting, setBooting] = useState(true);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot-password'>('login');
   const [session, setSession] = useState<SessionData | null>(null);
@@ -311,7 +266,6 @@ function AppContent() {
   const lastLocationRef = useRef<{ location: LiveLocation; checkedAt: number } | null>(null);
   const lastBarangaySyncRef = useRef(0);
   const monitorRunningRef = useRef(false);
-  const lastLogoutAtRef = useRef(0);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -327,10 +281,15 @@ function AppContent() {
 
   useEffect(() => {
     if (session?.user.role !== 'user') return undefined;
-    const pushSessionScope = beginResidentPushNotificationSession();
-    registerResidentPushNotifications(pushSessionScope).catch(() => {});
-    const tokenSubscription = subscribeToPushTokenChanges(pushSessionScope);
-    return () => tokenSubscription?.remove();
+    if (isNetworkAvailable()) registerResidentPushNotifications().catch(() => {});
+    const tokenSubscription = subscribeToPushTokenChanges();
+    const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+      if (available) registerResidentPushNotifications().catch(() => {});
+    });
+    return () => {
+      tokenSubscription?.remove();
+      unsubscribeNetwork();
+    };
   }, [session?.user.id, session?.user.role]);
 
   useEffect(() => {
@@ -390,7 +349,8 @@ function AppContent() {
 
   useEffect(() => {
     setAuthFailureHandler(() => {
-      handleAuthFailureIfSessionActive(sessionRef.current, performLogout);
+      setSession(null);
+      setAuthMode('login');
     });
 
     return () => {
@@ -407,7 +367,7 @@ function AppContent() {
     let mounted = true;
 
     async function monitorLocation() {
-      if (AppState.currentState !== 'active' || monitorRunningRef.current) return;
+      if (AppState.currentState !== 'active' || monitorRunningRef.current || !isNetworkAvailable()) return;
       monitorRunningRef.current = true;
       try {
         const result = await requireLiveLocation(false);
@@ -440,11 +400,15 @@ function AppContent() {
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') monitorLocation();
     });
+    const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+      if (available && AppState.currentState === 'active') monitorLocation();
+    });
 
     return () => {
       mounted = false;
       clearInterval(interval);
       appStateSubscription.remove();
+      unsubscribeNetwork();
     };
   }, [session?.user.id, testModeEnabled]);
 
@@ -453,19 +417,17 @@ function AppContent() {
     if (!currentSession) return;
 
     const response = await assignAuthBarangayFromLocation(location.latitude, location.longitude);
-    // A resident request may finish after logout or after a responder signs in.
-    // It must not update React state, storage, or the shared authorization header.
-    if (sessionRef.current !== currentSession) return;
-    const assignedUser = applyAuthoritativeJurisdiction(currentSession.user, response.data);
+    const assignedUser = response.data?.user as SessionData['user'] | undefined;
+    if (!assignedUser?.id || !assignedUser.barangayName) {
+      throw new Error('The current activity barangay could not be determined.');
+    }
 
     const nextSession: SessionData = {
       ...currentSession,
-      user: assignedUser,
+      user: { ...currentSession.user, ...assignedUser },
     };
     const ensured = await ensureAccountForSession(nextSession);
-    if (sessionRef.current !== currentSession) return;
-    const saved = await saveSession(ensured.session, () => sessionRef.current === currentSession);
-    if (!saved || sessionRef.current !== currentSession) return;
+    await saveSession(ensured.session);
     lastBarangaySyncRef.current = Date.now();
     sessionRef.current = ensured.session;
     setSession(ensured.session);
@@ -510,10 +472,13 @@ function AppContent() {
         result.location.latitude,
         result.location.longitude,
       );
-      const assignedUser = applyAuthoritativeJurisdiction(ensured.session.user, response.data);
+      const assignedUser = response.data?.user as SessionData['user'] | undefined;
+      if (!assignedUser?.id || !assignedUser.barangayName) {
+        throw new Error('The current activity barangay could not be determined.');
+      }
       const assignedSession = {
         ...ensured.session,
-        user: assignedUser,
+        user: { ...ensured.session.user, ...assignedUser },
       };
       ensured = await ensureAccountForSession(assignedSession);
       lastBarangaySyncRef.current = Date.now();
@@ -535,20 +500,10 @@ function AppContent() {
 
   async function handleAuthenticated(nextSession: SessionData, registrationProfile?: AppProfile) {
     if (nextSession.user.role === 'rescuer' || nextSession.user.role === 'barangay_rescuer') {
-      const switchedAfterLogout = lastLogoutAtRef.current > 0;
-      const marker = beginPerformanceStage(switchedAfterLogout
-        ? 'rescuer-session-ready-after-logout'
-        : 'rescuer-session-ready-direct');
+      await saveSession(nextSession);
       sessionRef.current = nextSession;
       setLocationGate(null);
       setSession(nextSession);
-      endPerformanceStage(marker);
-      // Persist after exposing the already-authenticated portal. The API token
-      // was installed by postAuth, so this does not weaken request security.
-      const persistenceMarker = beginPerformanceStage('rescuer-session-persistence');
-      void saveSession(nextSession, () => sessionRef.current === nextSession)
-        .then((saved) => endPerformanceStage(persistenceMarker, { success: saved }))
-        .catch(() => endPerformanceStage(persistenceMarker, { success: false }));
       return;
     }
     if (nextSession.user.role !== 'user') {
@@ -560,52 +515,21 @@ function AppContent() {
     await activateSession(nextSession, registrationProfile);
   }
 
-  function performLogout() {
-    const previousSession = sessionRef.current;
-    const transitionMarker = beginPerformanceStage('logout-ui-transition');
+  async function performLogout() {
     setLogoutBusy(true);
-    sessionRef.current = null;
-    lastLogoutAtRef.current = Date.now();
-    setLocationGate(null);
-    setSession(null);
-    setAuthMode('login');
-    setLogoutBusy(false);
-    setLogoutConfirmationVisible(false);
-    endPerformanceStage(transitionMarker);
-
-    const cleanupMarker = beginPerformanceStage('logout-background-cleanup');
-    const cleanupTasks: Promise<unknown>[] = [];
-    if (previousSession?.token) {
-      const serverMarker = beginPerformanceStage('logout-server-session-cleanup');
-      cleanupTasks.push(logoutAuthSession(previousSession.token)
-        .then(() => endPerformanceStage(serverMarker))
-        .catch((error) => {
-          endPerformanceStage(serverMarker, { success: false });
-          throw error;
-        }));
+    try {
+      if (sessionRef.current?.user.role === 'user') {
+        await unregisterResidentPushNotifications().catch(() => {});
+      }
+      await clearSession();
+      sessionRef.current = null;
+      setLocationGate(null);
+      setSession(null);
+      setAuthMode('login');
+    } finally {
+      setLogoutBusy(false);
+      setLogoutConfirmationVisible(false);
     }
-    const storageMarker = beginPerformanceStage('logout-session-storage-cleanup');
-    const storageCleanup = clearSession()
-      .then(() => endPerformanceStage(storageMarker))
-      .catch((error) => {
-        endPerformanceStage(storageMarker, { success: false });
-        throw error;
-      });
-    cleanupTasks.push(storageCleanup);
-    if (previousSession?.user.role === 'user') {
-      const pushMarker = beginPerformanceStage('logout-resident-push-cleanup');
-      cleanupTasks.push(unregisterResidentPushNotifications(previousSession.token)
-        .then(() => endPerformanceStage(pushMarker))
-        .catch((error) => {
-          endPerformanceStage(pushMarker, { success: false });
-          throw error;
-        }));
-    }
-    void Promise.allSettled(cleanupTasks).then((results) => {
-      endPerformanceStage(cleanupMarker, {
-        success: results.every((result) => result.status === 'fulfilled'),
-      });
-    });
   }
 
   function requestLogout() {
@@ -703,9 +627,7 @@ function AppContent() {
           role={session.user.role as ResponderRole}
           barangayName={session.user.barangayName}
           onLogout={requestLogout}
-          onAuthError={() => {
-            handleAuthFailureForSession(session, sessionRef.current, performLogout);
-          }}
+          onAuthError={() => void performLogout()}
         />
         <LogoutConfirmationModal
           visible={logoutConfirmationVisible}
@@ -737,7 +659,6 @@ function AppContent() {
         tabBar={(props) => <UserTabBar {...props} />}
         screenOptions={() => ({
           headerShown: false,
-          sceneStyle: isWebDesktop ? styles.desktopScene : undefined,
         })}
       >
         <Tab.Screen name="Home">
@@ -772,8 +693,8 @@ function AppContent() {
         activeOpacity={0.85}
         hitSlop={8}
         onPress={() => void handleToggleTestMode()}
-        style={[styles.testModeButton, testModeEnabled && styles.testModeButtonEnabled, isWebDesktop && styles.desktopTestModeButton, {
-          bottom: isWebDesktop ? undefined : 62 * uiScale,
+        style={[styles.testModeButton, testModeEnabled && styles.testModeButtonEnabled, {
+          bottom: 62 * uiScale,
           right: 8 * uiScale,
           paddingHorizontal: 5 * uiScale,
           paddingVertical: 2 * uiScale,
@@ -835,45 +756,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 3,
   },
-  desktopNavShell: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    zIndex: 900,
-    minHeight: 72,
-    paddingHorizontal: 32,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#ffffff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#d9e4ec',
-    shadowColor: '#0d3558',
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-  },
-  desktopNavBrand: { minWidth: 190 },
-  desktopNavBrandText: { color: '#0d3558', fontSize: 20, lineHeight: 23, fontWeight: '900' },
-  desktopNavBrandSub: { color: '#3777a8', fontSize: 9, lineHeight: 12, fontWeight: '900', letterSpacing: 1.5 },
-  desktopNavItems: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  desktopNavItem: {
-    minHeight: 44,
-    minWidth: 94,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  desktopNavItemActive: { backgroundColor: '#e7f2fa' },
-  desktopNavItemSos: { borderWidth: 1, borderColor: '#f2c7c7', backgroundColor: '#fff7f7' },
-  desktopNavLabel: { color: '#36576d', fontSize: 14, fontWeight: '700' },
-  desktopNavLabelActive: { color: '#0d3558', fontWeight: '900' },
-  desktopScene: { paddingTop: 72 },
-  desktopTestModeButton: { top: 82 },
   tabButton: {
     flex: 1,
     height: '100%',

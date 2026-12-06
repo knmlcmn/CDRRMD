@@ -2,7 +2,6 @@ import { submissionErrorNotice, useNoticeModal } from '../components/useNoticeMo
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  InteractionManager,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -18,21 +17,25 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import PlatformMap from '../components/PlatformMap';
 import * as ImagePicker from 'expo-image-picker';
-import { api, previewRescueRouting, setApiAuthorizationToken } from '../services/api';
-import { fetchBestRoadRouteProgressively, fetchRoadRoute } from '../services/routingService';
-import { rankNearestEligibleEvacuationCenters } from '../services/evacuationSelection';
+import { api, assignAuthBarangayFromLocation, setApiAuthorizationToken } from '../services/api';
+import { fetchBestRoadRoute, fetchRoadRoute } from '../services/routingService';
+import { rankEligibleEvacuationCenters } from '../services/evacuationSelection';
+import { loadRescueValidationConcurrently } from '../services/residentRescuePerformance';
 import { loadSession } from '../services/session';
-import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout, WEB_DESKTOP_MAP_WIDTH } from '../utils/responsive';
+import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
-import { buildPopulationDensityMapRuntimeScript } from '../utils/populationDensityMapRuntime';
 import { buildHardwareFloodRuntimeScript } from '../utils/waterLevelHazard';
-import { requireLiveLocation } from '../services/locationAccess';
-import { createSingleFlight } from '../utils/singleFlight';
-import { createAbortableLifecycle } from '../utils/abortableLifecycle';
-import { beginPerformanceStage, endPerformanceStage } from '../utils/performanceDiagnostics';
-import { SUPPORTED_BARANGAYS } from '../constants/barangays';
+import { buildPopulationDensityMapRuntimeScript } from '../utils/populationDensityMapRuntime';
+import { requireEmergencyRoutingLocation, requireLiveLocation } from '../services/locationAccess';
+import { beginPerformanceStage, endPerformanceStage, recordPerformanceMeasurement } from '../utils/performanceDiagnostics';
+import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
 
-type Coordinate = { latitude: number; longitude: number };
+type Coordinate = {
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number;
+  capturedAt?: number;
+};
 type EvacuationArea = {
   id: string;
   name: string;
@@ -53,8 +56,6 @@ type RescuePlan = {
   routeCoordinates: Coordinate[];
   source: 'osrm';
 };
-
-const RESCUE_PIPELINE_TIMEOUT_MS = 18_000;
 
 type RescueRecord = {
   id: number;
@@ -121,14 +122,8 @@ function isAreaFull(area: EvacuationArea) {
   return !hasCapacityFor(area, 1);
 }
 
-const SUPPORTED_ROUTING_BARANGAYS = new Set(
-  SUPPORTED_BARANGAYS.map((name) => name.toLocaleLowerCase('en-US')),
-);
-
-function isInSupportedRoutingBarangay(area: EvacuationArea) {
-  return SUPPORTED_ROUTING_BARANGAYS.has(
-    String(area.barangay || '').trim().toLocaleLowerCase('en-US'),
-  );
+function isInBarangay(area: EvacuationArea, barangayName: string) {
+  return String(area.barangay || '').trim().toLowerCase() === String(barangayName || '').trim().toLowerCase();
 }
 
 const CALAMBA_BOUNDS = {
@@ -177,30 +172,27 @@ function formatEtaText(etaMinutes: number) {
 async function resolveBestRoadPlan(
   userLocation: Coordinate,
   evacuationAreas: EvacuationArea[],
+  barangayName: string,
   peopleCount = 1,
   signal?: AbortSignal,
-  rankedAreas?: EvacuationArea[],
 ): Promise<RescuePlan | null> {
-  const availableAreas = rankedAreas ?? (() => {
-    const eligibleAreas = evacuationAreas.filter((area) =>
-      isInSupportedRoutingBarangay(area) && hasCapacityFor(area, peopleCount));
-    // OSRM table cost grows with every destination. Geographic shortlisting is
-    // local CPU work; final selection still uses verified road distance.
-    return rankNearestEligibleEvacuationCenters(
-      userLocation,
-      eligibleAreas,
-      peopleCount,
-      Math.max(eligibleAreas.length, 1),
-    ).map((candidate) => candidate.area);
-  })();
-  const bestRoute = await fetchBestRoadRouteProgressively(
+  const rankingMarker = beginPerformanceStage('center-filter-and-rank');
+  const rankedAreas = rankEligibleEvacuationCenters(
+    userLocation,
+    evacuationAreas,
+    barangayName,
+    peopleCount,
+    3,
+  );
+  endPerformanceStage(rankingMarker, { candidateCount: rankedAreas.length });
+  const availableAreas = rankedAreas.map((candidate) => candidate.area);
+  const bestRoute = await fetchBestRoadRoute(
     userLocation,
     availableAreas.map((area) => ({
       id: area.id,
       latitude: area.latitude,
       longitude: area.longitude,
     })),
-    3,
     3,
     signal,
   );
@@ -309,7 +301,8 @@ function buildLeafletHtml(
       .evac-status{border-radius:999px;display:inline-block;font-size:8px;font-weight:800;padding:1px 4px}
       .evac-status.available{background:#dcfce7;color:#166534}
       .evac-status.full{background:#fee2e2;color:#991b1b}
-      .map-rain-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:429}.map-wind-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:430}.forecast-timebar{backdrop-filter:blur(9px);background:rgba(7,17,24,.94);border:1px solid rgba(148,163,184,.35);border-radius:18px;bottom:10px;box-shadow:0 5px 18px rgba(0,0,0,.38);color:#fff;display:none;left:50%;max-width:calc(100% - 16px);padding:8px 10px 7px;pointer-events:auto;position:absolute;transform:translateX(-50%);width:calc(100% - 16px);z-index:700}.forecast-time-track{position:relative}.forecast-time-labels{display:flex;justify-content:space-between;margin:0 5px 3px}.forecast-time-label{color:#f8fafc;font:700 10px/1.1 Arial,sans-serif;text-align:center}.forecast-time-date{color:#cbd5e1;display:block;font:8px/1 Arial,sans-serif}.forecast-time-range{appearance:none;background:repeating-linear-gradient(90deg,rgba(203,213,225,.7) 0 1px,transparent 1px 9px);border:0;display:block;height:26px;margin:0;outline:none;width:100%}.forecast-time-range::-webkit-slider-thumb{appearance:none;background:#f97316;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(249,115,22,.3);cursor:grab;height:17px;width:5px}.forecast-time-range::-moz-range-thumb{background:#f97316;border:2px solid #fff;border-radius:50%;cursor:grab;height:17px;width:5px}.forecast-time-summary{color:#dbeafe;font:700 9px/1.3 Arial,sans-serif;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap}.forecast-disclaimer{color:#cbd5e1;font:600 8px/1.25 Arial,sans-serif;margin-top:3px;text-align:center}
+      .map-rain-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:429}.map-wind-canvas{left:0;opacity:.5;pointer-events:none;position:absolute;top:0;z-index:430}.forecast-timebar{backdrop-filter:blur(9px);background:rgba(7,17,24,.94);border:1px solid rgba(148,163,184,.35);border-radius:18px;bottom:10px;box-shadow:0 5px 18px rgba(0,0,0,.38);color:#fff;display:none;left:50%;max-width:calc(100% - 16px);padding:8px 10px 7px;pointer-events:auto;position:absolute;transform:translateX(-50%);width:calc(100% - 16px);z-index:700}.forecast-time-track{position:relative}.forecast-time-labels{display:flex;justify-content:space-between;margin:0 5px 3px}.forecast-time-label{color:#f8fafc;font:700 10px/1.1 Arial,sans-serif;text-align:center}.forecast-time-date{color:#cbd5e1;display:block;font:8px/1 Arial,sans-serif}.forecast-time-range{appearance:none;background:repeating-linear-gradient(90deg,rgba(203,213,225,.7) 0 1px,transparent 1px 9px);border:0;display:block;height:26px;margin:0;outline:none;width:100%}.forecast-time-range::-webkit-slider-thumb{appearance:none;background:#f97316;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px rgba(249,115,22,.3);cursor:grab;height:17px;width:5px}.forecast-time-range::-moz-range-thumb{background:#f97316;border:2px solid #fff;border-radius:50%;cursor:grab;height:17px;width:5px}.forecast-time-summary{color:#dbeafe;font:700 9px/1.3 Arial,sans-serif;overflow:hidden;text-align:center;text-overflow:ellipsis;white-space:nowrap}
+      .forecast-disclaimer{color:#cbd5e1;font:600 8px/1.25 Arial,sans-serif;margin-top:3px;text-align:center}
       @media (max-width:420px){.forecast-timebar{bottom:6px;padding:6px 7px}.forecast-time-label{font-size:9px}.forecast-time-date{font-size:7px}.leaflet-control-zoom a{height:28px!important;line-height:28px!important;width:28px!important}.layer-control{width:232px}.layer-control-button{font-size:11px;height:32px;min-width:84px;padding:0 9px}.layer-control-panel{border-radius:10px;padding:8px 7px 7px;top:37px;width:min(232px,calc(100vw - 14px))}.layer-control-title{font-size:8.5px;margin-bottom:5px;padding-bottom:4px}.layer-icon-grid{gap:4px}.layer-icon-item{border-radius:8px;gap:3px;min-height:54px;padding:5px 2px}.layer-icon-svg{height:23px;width:23px}.layer-icon-label{font-size:9.25px;font-weight:650;line-height:1.14}.map-legend{box-sizing:border-box;max-height:min(58vh,calc(100vh - 88px));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:6px 7px;pointer-events:auto;scrollbar-width:thin;width:min(168px,calc(100vw - 84px))}.map-legend .title{font-size:9px;margin-bottom:2px}.map-legend .row{font-size:8.5px;gap:3px;line-height:1.08;margin:1px 0;min-height:14px}.legend-map-icon{border-width:1px;height:14px;width:14px}.legend-map-icon img{height:8px;width:8px}.legend-map-line{border-top-width:2px;width:14px}.legend-map-boundary{height:9px;width:14px}.legend-section-label{font-size:8px;gap:3px;margin-top:4px;padding-top:3px}.map-legend .updated{font-size:8px;margin-top:2px}}
     </style>
   </head>
@@ -332,16 +325,14 @@ function buildLeafletHtml(
         populationDensity: false
       }, data.layerVisibility || {});
       function normalizeDataLayerVisibility() {
-        var weatherKeys = ['rainOverlay', 'temperatureOverlay', 'humidityOverlay', 'windOverlay'];
-        var activeKey = Boolean(visibility.populationDensity)
-          ? 'populationDensity'
-          : weatherKeys.find(function(key) { return Boolean(visibility[key]); }) || null;
+        var thematicKeys = ['populationDensity', 'floodHazard', 'rainOverlay', 'temperatureOverlay', 'humidityOverlay', 'windOverlay'];
+        var activeKey = thematicKeys.find(function(key) { return Boolean(visibility[key]); }) || null;
         visibility.populationDensity = activeKey === 'populationDensity';
+        visibility.floodHazard = activeKey === 'floodHazard';
         visibility.rainOverlay = activeKey === 'rainOverlay';
         visibility.temperatureOverlay = activeKey === 'temperatureOverlay';
         visibility.humidityOverlay = activeKey === 'humidityOverlay';
         visibility.windOverlay = activeKey === 'windOverlay';
-        if (activeKey !== null) visibility.floodHazard = false;
       }
       normalizeDataLayerVisibility();
       var calambaCenter = [${CALAMBA_NOMINATIM.latitude}, ${CALAMBA_NOMINATIM.longitude}];
@@ -473,7 +464,7 @@ function buildLeafletHtml(
             rainSection =
             '<div class="legend-section-label" style="margin-top:' + ((floodOn || weatherOn) ? '6px' : '0') + '">' +
               '<span class="legend-section-dot" style="background:#22d3ee;"></span>' +
-              (data.residentFriendlyLabels ? 'Rainfall' : 'Rain Accumulation') +
+              'Rain Accumulation' +
             '</div>' +
             '<div class="row"><span class="swatch" style="background:#4b56be;"></span>Light</div>' +
             '<div class="row"><span class="swatch" style="background:#29ee8f;"></span>Moderate</div>' +
@@ -484,7 +475,7 @@ function buildLeafletHtml(
         var mapSymbolSection =
           '<div class="row"><span class="legend-map-icon" style="background:#16a34a"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-landmark.svg" /></span>CDRRMD Office</div>' +
           '<div class="row"><span class="legend-map-icon" style="background:#ef4444"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-user.svg" /></span>Your Location</div>' +
-          '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>' + (data.residentFriendlyLabels ? 'Evacuation Center' : 'Evacuation Area') + '</div>' +
+          '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>Evacuation Area</div>' +
           '<div class="row"><span class="legend-map-icon" style="background:#14b8a6"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>Selected Center</div>' +
           '<div class="row"><span class="legend-map-line"></span>' + (data.residentFriendlyLabels ? 'Route to Evacuation Center' : 'Rescue Route') + '</div>';
 
@@ -1221,15 +1212,6 @@ function buildLeafletHtml(
       var populationDensityAvailable = false;
       var thematicLayerKeys = ['populationDensity', 'floodHazard', 'rainOverlay', 'temperatureOverlay', 'humidityOverlay', 'windOverlay'];
 
-      function refreshLayerControlItem(key) {
-        if (!layerControl) return;
-        var controlContainer = layerControl.getContainer();
-        var item = controlContainer && controlContainer.querySelector('.layer-icon-item[data-key="' + key + '"]');
-        if (!item) return;
-        item.classList.toggle('layer-icon-on', Boolean(visibility[key]));
-        item.setAttribute('aria-pressed', Boolean(visibility[key]) ? 'true' : 'false');
-      }
-
       function renderLayerControl() {
         if (layerControl) map.removeControl(layerControl);
         layerControl = L.control({ position: 'topright' });
@@ -1248,9 +1230,9 @@ function buildLeafletHtml(
             { key: 'evacuationAreas', label: data.residentFriendlyLabels ? 'Evacuation Centers' : 'Evacuation Areas', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#10d9a0" stroke-width="1.8"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/></svg>' },
             { key: 'userMarker', label: 'Your Location', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>' },
             { key: 'route', label: data.residentFriendlyLabels ? 'Route to Evacuation Center' : 'Rescue Route', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="1.8"><path d="M5 17h14l-1-5-2-3H8l-2 3-1 5z"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/><path d="M9 9V6h6"/></svg>' },
-            { key: 'rainOverlay', label: data.residentFriendlyLabels ? 'Rainfall' : 'Rain Accumulation', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="1.8"><path d="M7 18h11a4 4 0 0 0 .5-8 7 7 0 0 0-13-1.5A5 5 0 0 0 7 18z"/></svg>' },
-            { key: 'temperatureOverlay', label: 'Temperature', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="1.8"><path d="M10 14.8V5a2 2 0 1 1 4 0v9.8a4 4 0 1 1-4 0z"/><path d="M12 11v6"/></svg>' },
-            { key: 'humidityOverlay', label: data.residentFriendlyLabels ? 'Humidity' : 'Relative Humidity', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8"><path d="M12 2.5S5.5 9.5 5.5 15a6.5 6.5 0 0 0 13 0C18.5 9.5 12 2.5 12 2.5z"/></svg>' },
+            { key: 'rainOverlay', label: 'Rain Forecast', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="1.8"><path d="M7 18h11a4 4 0 0 0 .5-8 7 7 0 0 0-13-1.5A5 5 0 0 0 7 18z"/></svg>' },
+            { key: 'temperatureOverlay', label: 'Temperature Estimate', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#fb7185" stroke-width="1.8"><path d="M10 14.8V5a2 2 0 1 1 4 0v9.8a4 4 0 1 1-4 0z"/><path d="M12 11v6"/></svg>' },
+            { key: 'humidityOverlay', label: 'Humidity Estimate', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8"><path d="M12 2.5S5.5 9.5 5.5 15a6.5 6.5 0 0 0 13 0C18.5 9.5 12 2.5 12 2.5z"/></svg>' },
             { key: 'windOverlay', label: 'Wind Forecast', icon: '<svg class="layer-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h8"/></svg>' },
           ];
           if (populationDensityAvailable) {
@@ -1270,33 +1252,14 @@ function buildLeafletHtml(
             item.innerHTML = definition.icon + '<span class="layer-icon-label">' + definition.label + '</span>';
             item.addEventListener('click', function() {
               var key = definition.key;
-              if (key === 'populationDensity') {
-                var nextPopulationState = !Boolean(visibility.populationDensity);
-                visibility.populationDensity = nextPopulationState;
-                visibility.floodHazard = false;
-                visibility.rainOverlay = false;
-                visibility.temperatureOverlay = false;
-                visibility.humidityOverlay = false;
-                visibility.windOverlay = false;
+              if (thematicLayerKeys.indexOf(key) !== -1) {
+                var nextThematicState = !Boolean(visibility[key]);
+                thematicLayerKeys.forEach(function(thematicKey) {
+                  visibility[thematicKey] = thematicKey === key ? nextThematicState : false;
+                });
                 if (window.cdrrmdPopulationDensityLayer) {
-                  window.cdrrmdPopulationDensityLayer.setVisible(nextPopulationState);
+                  window.cdrrmdPopulationDensityLayer.setVisible(key === 'populationDensity' && nextThematicState);
                 }
-              } else if (key === 'floodHazard') {
-                visibility.floodHazard = !Boolean(visibility.floodHazard);
-                visibility.populationDensity = false;
-                visibility.rainOverlay = false;
-                visibility.temperatureOverlay = false;
-                visibility.humidityOverlay = false;
-                visibility.windOverlay = false;
-                if (window.cdrrmdPopulationDensityLayer) window.cdrrmdPopulationDensityLayer.setVisible(false);
-              } else if (key === 'rainOverlay' || key === 'temperatureOverlay' || key === 'humidityOverlay' || key === 'windOverlay') {
-                var nextWeatherState = !Boolean(visibility[key]);
-                visibility.populationDensity = false;
-                visibility.rainOverlay = nextWeatherState && key === 'rainOverlay';
-                visibility.temperatureOverlay = nextWeatherState && key === 'temperatureOverlay';
-                visibility.humidityOverlay = nextWeatherState && key === 'humidityOverlay';
-                visibility.windOverlay = nextWeatherState && key === 'windOverlay';
-                if (window.cdrrmdPopulationDensityLayer) window.cdrrmdPopulationDensityLayer.setVisible(false);
               } else {
                 visibility[key] = !Boolean(visibility[key]);
               }
@@ -1369,12 +1332,6 @@ function buildLeafletHtml(
 
       function renderRescueData(nextData) {
         data = Object.assign({}, data, nextData || {});
-        if (nextData && typeof nextData.routeVisible === 'boolean' && visibility.route !== nextData.routeVisible) {
-          visibility.route = nextData.routeVisible;
-          setLayerVisible(routeLayer, visibility.route);
-          refreshLayerControlItem('route');
-          renderLegendControl();
-        }
         areaLayer.clearLayers();
         routeLayer.clearLayers();
         selectedAreaMarker = null;
@@ -1433,6 +1390,16 @@ function buildLeafletHtml(
           var selectedArea = data.allAreas.find(function(area) { return area.id === data.selectedAreaId; });
           if (selectedArea) showEvacuationDetail(selectedArea, true);
         }
+        if (nextData && Number.isFinite(Number(nextData.renderRequestedAt)) && Array.isArray(data.routeCoordinates) && data.routeCoordinates.length > 1) {
+          var renderRequestedAt = Number(nextData.renderRequestedAt);
+          window.requestAnimationFrame(function() {
+            var message = JSON.stringify({
+              type: 'rescue-map-rendered',
+              durationMs: Math.max(0, Date.now() - renderRequestedAt)
+            });
+            if (window.parent !== window) window.parent.postMessage(message, '*');
+          });
+        }
       }
 
       var lastRescueUpdatePayload = '';
@@ -1458,7 +1425,7 @@ function buildLeafletHtml(
       ${buildPopulationDensityMapRuntimeScript('data.floodHazardUrl')}
       if (Boolean(visibility.floodHazard)) refreshHardwareFloodLevels();
       setInterval(function() {
-        if (document.visibilityState === 'visible' && Boolean(visibility.floodHazard)) refreshHardwareFloodLevels();
+        if (document.visibilityState === 'visible' && navigator.onLine !== false && Boolean(visibility.floodHazard)) refreshHardwareFloodLevels();
       }, 5000);
       window.setTimeout(loadOsmWaterways, 1200);
       renderBoundary();
@@ -1481,7 +1448,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const { showNotice, noticeModal } = useNoticeModal();
   const navigation = useNavigation<any>();
   const isScreenFocused = useIsFocused();
-  const { isSmall, horizontalPadding, uiScale, height: viewportHeight, isWebDesktop } = useResponsiveLayout(MAX_MAP_CONTENT_WIDTH);
+  const [mapVisualReady, setMapVisualReady] = useState(false);
+  const { isSmall, horizontalPadding, uiScale } = useResponsiveLayout(MAX_MAP_CONTENT_WIDTH);
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
   const [requestStarted, setRequestStarted] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState<EvacuationArea['id'] | null>(null);
@@ -1493,11 +1461,11 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const [routeSource, setRouteSource] = useState<'osrm' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [routingRecommendation, setRoutingRecommendation] = useState(false);
+  const [preliminaryAreaName, setPreliminaryAreaName] = useState('');
   const [rescueNotes, setRescueNotes] = useState('');
   const [peopleCount, setPeopleCount] = useState(1);
   const [floodAlertNotificationId, setFloodAlertNotificationId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [mapVisualReady, setMapVisualReady] = useState(false);
   const [evacuationAreas, setEvacuationAreas] = useState<EvacuationArea[]>([]);
   const [rescueBarangay, setRescueBarangay] = useState('');
   const [mapEvacuationAreas, setMapEvacuationAreas] = useState<EvacuationArea[]>([]);
@@ -1516,30 +1484,51 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   });
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const recordSyncInFlightRef = useRef(false);
-  const [evacuationLoad] = useState(() => createSingleFlight<EvacuationArea[]>());
-  const [recommendationLifecycle] = useState(() => createAbortableLifecycle());
+  const evacuationLoadsInFlightRef = useRef(new Map<string, Promise<EvacuationArea[]>>());
+  const recommendationGenerationRef = useRef(0);
+  const recommendationAbortRef = useRef<AbortController | null>(null);
   const appliedRoadPlanAreaIdRef = useRef<EvacuationArea['id'] | null>(null);
   const handledFloodAlertRequestRef = useRef<number | null>(null);
-  const recommendationAttemptRef = useRef(0);
   const initialMapHtmlRef = useRef<string | null>(null);
 
-  const fetchEvacuationAreas = useCallback(async (
+  useEffect(() => {
+    if (!isScreenFocused) setIsMapFullscreen(false);
+  }, [isScreenFocused]);
+
+  useEffect(() => {
+    if (!isScreenFocused) {
+      setMapVisualReady(false);
+      return undefined;
+    }
+    let secondFrame: number | null = null;
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => setMapVisualReady(true));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      if (secondFrame !== null) cancelAnimationFrame(secondFrame);
+    };
+  }, [isScreenFocused]);
+
+  const loadEvacuationAreas = useCallback(async (
     updateMap = true,
-    authoritative = false,
+    barangayName = '',
     signal?: AbortSignal,
-    shouldApply: () => boolean = () => true,
+    authoritative = false,
   ) => {
-    try {
+    const requestKey = `${barangayName.trim().toLowerCase()}|${authoritative ? 'authoritative' : 'cached'}`;
+    const existingRequest = evacuationLoadsInFlightRef.current.get(requestKey);
+    if (existingRequest) return existingRequest;
+    const request = (async () => {
+      try {
       const areasResult = await api.get('/content/evacuation-areas', {
+        params: barangayName ? { barangay: barangayName } : undefined,
         headers: authoritative ? { 'Cache-Control': 'no-cache' } : undefined,
         signal,
       }).then((res) => res.data);
-      if (signal?.aborted) throw new Error('EVACUATION_REQUEST_ABORTED');
       if (!Array.isArray(areasResult) || areasResult.length === 0) {
-        if (shouldApply()) {
-          setEvacuationAreas((current) => keepIfEqual(current, []));
-          if (updateMap) setMapEvacuationAreas((current) => keepIfEqual(current, []));
-        }
+        setEvacuationAreas((current) => keepIfEqual(current, []));
+        if (updateMap) setMapEvacuationAreas((current) => keepIfEqual(current, []));
         return [];
       }
 
@@ -1577,222 +1566,178 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         .filter((item: EvacuationArea | null): item is EvacuationArea => Boolean(item));
 
       if (normalized.length > 0) {
-        if (shouldApply()) {
-          setEvacuationAreas((current) => keepIfEqual(current, normalized));
-          if (updateMap) setMapEvacuationAreas((current) => keepIfEqual(current, normalized));
-        }
+        setEvacuationAreas((current) => keepIfEqual(current, normalized));
+        if (updateMap) setMapEvacuationAreas((current) => keepIfEqual(current, normalized));
         return normalized;
       }
 
-      if (shouldApply()) {
-        setEvacuationAreas((current) => keepIfEqual(current, []));
-        if (updateMap) setMapEvacuationAreas((current) => keepIfEqual(current, []));
+      setEvacuationAreas((current) => keepIfEqual(current, []));
+      if (updateMap) setMapEvacuationAreas((current) => keepIfEqual(current, []));
+      return [];
+      } catch {
+        return [];
       }
-      return [];
-    } catch (caught) {
-      if (authoritative) throw caught;
-      return [];
+    })();
+    evacuationLoadsInFlightRef.current.set(requestKey, request);
+    try {
+      return await request;
+    } finally {
+      if (evacuationLoadsInFlightRef.current.get(requestKey) === request) {
+        evacuationLoadsInFlightRef.current.delete(requestKey);
+      }
     }
   }, []);
 
-  const loadEvacuationAreas = useCallback((
-    updateMap = true,
-    coalesce = true,
-    signal?: AbortSignal,
-    shouldApply?: () => boolean,
-  ) => {
-    const load = () => fetchEvacuationAreas(updateMap, !coalesce, signal, shouldApply);
-    return coalesce ? evacuationLoad.run(load) : load();
-  }, [evacuationLoad, fetchEvacuationAreas]);
-
-  useEffect(() => {
-    if (!isScreenFocused) {
-      setIsMapFullscreen(false);
+  const beginRescueRequest = useCallback(async (partySizeOverride?: number) => {
+    if (!userLocation) {
       return;
     }
-    const marker = beginPerformanceStage('request-rescue-map-deferred-start');
-    const mapTask = InteractionManager.runAfterInteractions(() => {
-      setMapVisualReady(true);
-      endPerformanceStage(marker);
-    });
-    return () => {
-      mapTask.cancel();
-      endPerformanceStage(marker, { success: false });
-    };
-  }, [isScreenFocused]);
 
-  useFocusEffect(
-    useCallback(() => () => {
-      recommendationLifecycle.cancel();
-      setRoutingRecommendation(false);
-    }, [recommendationLifecycle]),
-  );
-
-  const beginRescueRequest = useCallback(async (partySizeOverride?: number) => {
+    // Alert-triggered requests always start as a one-person rescue. React state
+    // updates are asynchronous, so use the explicit value throughout this
+    // calculation instead of accidentally reusing a previous form value.
     const routingPartySize = Number.isInteger(partySizeOverride) && Number(partySizeOverride) > 0
       ? Number(partySizeOverride)
       : peopleCount;
-    const currentLocationResult = await requireLiveLocation(true, { requireCurrentPosition: true });
-    if (!currentLocationResult.ok) {
-      showNotice('Location required', currentLocationResult.message);
-      return;
-    }
-    const rescueLocation = currentLocationResult.location;
-    setUserLocation(rescueLocation);
-    const lifecycle = recommendationLifecycle.begin(RESCUE_PIPELINE_TIMEOUT_MS);
-    const attemptNumber = ++recommendationAttemptRef.current;
-    const isCurrent = lifecycle.isCurrent;
-    const totalMarker = beginPerformanceStage('evacuation-selection-total');
-    setRoutingRecommendation(true);
+
+    recommendationAbortRef.current?.abort();
+    const controller = new AbortController();
+    recommendationAbortRef.current = controller;
+    const generation = recommendationGenerationRef.current + 1;
+    recommendationGenerationRef.current = generation;
+    const isCurrent = () => recommendationGenerationRef.current === generation && !controller.signal.aborted;
+
+    const feedbackMarker = beginPerformanceStage('button-to-visual-feedback');
     setRequestStarted(true);
-    appliedRoadPlanAreaIdRef.current = null;
     setSelectedAreaId(null);
     setRouteCoordinates([]);
     setRouteDistanceKm(null);
     setRouteEtaText(null);
     setRouteSource(null);
+    setPreliminaryAreaName('');
     layerVisibilityRef.current = {
       ...layerVisibilityRef.current,
       evacuationAreas: true,
       userMarker: true,
       route: true,
     };
-    let barangayValidationStatus = 0;
-    let barangayValidationMessage = '';
-    const barangayMarker = beginPerformanceStage('evacuation-barangay-validation');
-    const barangayRequest = previewRescueRouting(
-      rescueLocation.latitude,
-      rescueLocation.longitude,
-      testModeEnabled,
-      lifecycle.signal,
-    )
-      .then((response) => {
-        const value = String(response.data?.handlingBarangay || '').trim();
-        endPerformanceStage(barangayMarker, { success: Boolean(value) });
-        return value;
-      })
-      .catch((error: any) => {
-        barangayValidationStatus = Number(error?.response?.status || 0);
-        barangayValidationMessage = String(error?.response?.data?.message || '');
-        endPerformanceStage(barangayMarker, { success: false });
-        return '';
-      });
-    // Display snapshots may be retained for a smooth map, but a new rescue
-    // action always validates against a fresh capacity snapshot.
-    const areasMarker = beginPerformanceStage('evacuation-capacity-retrieval');
-    const areasRequest = loadEvacuationAreas(true, false, lifecycle.signal, isCurrent)
-      .then((areas) => {
-        endPerformanceStage(areasMarker, { success: true, candidateCount: areas.length });
-        return areas;
-      })
-      .catch((error) => {
-        endPerformanceStage(areasMarker, { success: false });
-        throw error;
-      });
-    let reportBarangay = '';
-    let latestAreas: EvacuationArea[] = [];
-    let routingSucceeded = false;
-    try {
-      [reportBarangay, latestAreas] = await Promise.all([barangayRequest, areasRequest]);
-    } catch {
-      if (!isCurrent()) {
-        endPerformanceStage(totalMarker, { success: false, outcome: 'cancelled', attemptNumber });
-        return;
-      }
-      showNotice(Platform.OS === 'web' ? 'Evacuation centers could not be checked' : 'Capacity unavailable', Platform.OS === 'web' ? 'Please check your connection and try again.' : 'Unable to verify current evacuation capacity. Please check your connection and try again.');
+    setRoutingRecommendation(true);
+    if (Platform.OS === 'web' && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => endPerformanceStage(feedbackMarker));
+    } else {
+      endPerformanceStage(feedbackMarker);
+    }
+    const sessionPromise = loadSession();
+    const locationPromise = Platform.OS === 'web' ? requireEmergencyRoutingLocation(userLocation) : null;
+    const session = await sessionPromise;
+    const preliminaryBarangay = String(session?.user?.barangayName || '').trim();
+    const preliminaryMarker = beginPerformanceStage('preliminary-center-selection');
+    const preliminary = rankEligibleEvacuationCenters(userLocation, evacuationAreas, preliminaryBarangay, routingPartySize, 3);
+    setPreliminaryAreaName(preliminary[0]?.area.name || '');
+    endPerformanceStage(preliminaryMarker, { candidateCount: preliminary.length });
+
+    const gpsMarker = beginPerformanceStage('authoritative-gps');
+    const locationResult = locationPromise
+      ? await locationPromise
+      : await requireEmergencyRoutingLocation();
+    endPerformanceStage(gpsMarker, { success: locationResult.ok });
+    if (!isCurrent()) return;
+    if (!locationResult.ok) {
       setRoutingRecommendation(false);
-      lifecycle.finish();
-      endPerformanceStage(totalMarker, { success: false, attemptNumber });
+      showNotice('Location unavailable', locationResult.message);
       return;
+    }
+    const authoritativeLocation = locationResult.location;
+    setUserLocation(authoritativeLocation);
+
+    const loadBarangay = () => assignAuthBarangayFromLocation(
+        authoritativeLocation.latitude,
+        authoritativeLocation.longitude,
+      ).then((response) => String(response.data?.barangayName || '').trim()).catch(() => '');
+    const barangayMarker = beginPerformanceStage('barangay-jurisdiction');
+    let reportBarangay: string;
+    let latestAreas: EvacuationArea[];
+    if (Platform.OS === 'web') {
+      const apiMarker = beginPerformanceStage('center-api-authoritative');
+      [reportBarangay, latestAreas] = await loadRescueValidationConcurrently(
+        loadBarangay,
+        () => loadEvacuationAreas(false, '', controller.signal, true),
+      );
+      endPerformanceStage(barangayMarker, { success: Boolean(reportBarangay) });
+      endPerformanceStage(apiMarker, { success: latestAreas.length > 0, candidateCount: latestAreas.length });
+    } else {
+      reportBarangay = await loadBarangay();
+      endPerformanceStage(barangayMarker, { success: Boolean(reportBarangay) });
+      const apiMarker = beginPerformanceStage('center-api-authoritative');
+      latestAreas = await loadEvacuationAreas(true, reportBarangay, controller.signal, true);
+      endPerformanceStage(apiMarker, { success: latestAreas.length > 0, candidateCount: latestAreas.length });
     }
     if (!isCurrent()) return;
     if (!reportBarangay) {
+      // Test mode can use its configured session barangay; production must use
+      // the exact barangay that contains the submitted location.
+      if (testModeEnabled) {
+        reportBarangay = String(session?.user?.barangayName || '').trim();
+      }
+    }
+    if (!reportBarangay) {
       showNotice(
         Platform.OS === 'web' ? 'Location could not be confirmed' : 'Barangay unavailable',
-        barangayValidationStatus === 422
-          ? 'Your current GPS is outside the six supported barangays.'
-          : barangayValidationStatus === 426
-            ? barangayValidationMessage || 'The server must be updated before this rescue routing mode can be used.'
-          : 'Your barangay could not be determined. Please refresh your location and try again.',
+        Platform.OS === 'web' ? 'We could not identify your barangay from your current location. Check location access and try again.' : 'Your barangay could not be determined. Please refresh your location and try again.',
       );
       setRoutingRecommendation(false);
-      lifecycle.finish();
-      endPerformanceStage(totalMarker, { success: false, attemptNumber });
       return;
     }
     setRescueBarangay(reportBarangay);
-    const eligibleCandidates = rankNearestEligibleEvacuationCenters(
-      rescueLocation,
-      latestAreas.filter((area) => isInSupportedRoutingBarangay(area)),
-      routingPartySize,
-      Math.max(latestAreas.length, 1),
-    );
-    if (eligibleCandidates.length === 0) {
-      showNotice(Platform.OS === 'web' ? 'No available evacuation center nearby' : 'No verified evacuation destination', Platform.OS === 'web' ? 'No supported evacuation center currently has enough available space.' : 'No active center in the six supported barangays currently has verified coordinates and available capacity. Road reachability does not establish flood safety; operational suitability must be reviewed.');
+    if (!isCurrent()) return;
+    if (!latestAreas.some((area) => isInBarangay(area, reportBarangay) && hasCapacityFor(area, routingPartySize))) {
+      setPreliminaryAreaName('');
+      showNotice(
+        Platform.OS === 'web' ? 'No available evacuation center nearby' : 'No eligible local evacuation center',
+        Platform.OS === 'web' ? `The evacuation centers in Barangay ${reportBarangay} do not have enough space right now. Your request form will stay open. Please contact CDRRMD for help.` : `No available evacuation center in Barangay ${reportBarangay} currently has enough capacity. Your rescue form remains open; contact CDRRMD so authorized personnel can resolve the destination.`,
+      );
       setRoutingRecommendation(false);
-      lifecycle.finish();
-      endPerformanceStage(totalMarker, { success: false, candidateCount: latestAreas.length, attemptNumber });
       return;
     }
+    const authoritativeShortlist = rankEligibleEvacuationCenters(
+      authoritativeLocation,
+      latestAreas,
+      reportBarangay,
+      routingPartySize,
+      3,
+    );
+    setPreliminaryAreaName(authoritativeShortlist[0]?.area.name || '');
 
-    // Resident Web can proceed as soon as capacity identifies a candidate.
-    // OSRM then refines the destination and fills in geometry/metrics without
-    // blocking proof capture or submission. The owned lifecycle below remains
-    // the only route request, avoiding a duplicate selected-area refresh.
-    if (Platform.OS === 'web') {
-      const preliminaryArea = eligibleCandidates[0].area;
-      appliedRoadPlanAreaIdRef.current = preliminaryArea.id;
-      setSelectedAreaId(preliminaryArea.id);
-    }
-
-    const routeMarker = beginPerformanceStage('evacuation-road-routing');
+    const routeMarker = beginPerformanceStage('route-calculation');
     try {
-      const plan = await resolveBestRoadPlan(
-        rescueLocation,
-        latestAreas,
-        routingPartySize,
-        lifecycle.signal,
-        eligibleCandidates.map((candidate) => candidate.area),
-      );
+      const plan = await resolveBestRoadPlan(authoritativeLocation, latestAreas, reportBarangay, routingPartySize, controller.signal);
+      endPerformanceStage(routeMarker, { success: Boolean(plan) });
       if (!isCurrent()) return;
-      endPerformanceStage(routeMarker, { success: Boolean(plan), candidateCount: latestAreas.length });
       if (!plan) {
-        if (Platform.OS !== 'web') {
-          showNotice(
-            'No reachable evacuation area',
-            `No available evacuation center could be reached through the current road network. Please try again shortly.`,
-          );
-        }
+        showNotice(
+          Platform.OS === 'web' ? 'No road route available' : 'No reachable evacuation area',
+          Platform.OS === 'web' ? 'We could not find a usable road route to an available evacuation center. Please try again shortly.' : `No available evacuation center could be reached through the current road network. Please try again shortly.`,
+        );
         return;
       }
       applyRoadPlan(plan);
-      routingSucceeded = true;
+      setPreliminaryAreaName('');
     } catch {
-      if (!isCurrent()) {
-        endPerformanceStage(routeMarker, { success: false, candidateCount: latestAreas.length, outcome: 'cancelled', attemptNumber });
-        return;
-      }
-      endPerformanceStage(routeMarker, { success: false, candidateCount: latestAreas.length, attemptNumber });
-      if (Platform.OS !== 'web') {
-        showNotice(
-          'Road routing unavailable',
-          'Unable to verify road reachability to an evacuation center. Road reachability does not establish flood safety or operational suitability.',
-        );
-      }
+      endPerformanceStage(routeMarker, { success: false });
+      if (!isCurrent()) return;
+      showNotice(
+        Platform.OS === 'web' ? 'Route could not be checked' : 'Road routing unavailable',
+        Platform.OS === 'web' ? 'We could not check the road route to an evacuation center. Check your connection and try again.' : 'Unable to verify a safe road route to an evacuation center. Please check your connection and try again.',
+      );
     } finally {
-      if (isCurrent()) {
-        setRoutingRecommendation(false);
-        endPerformanceStage(totalMarker, { success: routingSucceeded, candidateCount: latestAreas.length, attemptNumber });
-        lifecycle.finish();
-      } else {
-        endPerformanceStage(totalMarker, { success: false, candidateCount: latestAreas.length, outcome: 'cancelled', attemptNumber });
-      }
+      if (isCurrent()) setRoutingRecommendation(false);
     }
-  }, [loadEvacuationAreas, peopleCount, recommendationLifecycle, showNotice, testModeEnabled]);
+  }, [evacuationAreas, loadEvacuationAreas, peopleCount, showNotice, testModeEnabled, userLocation]);
 
   useEffect(() => () => {
-    recommendationLifecycle.cancel();
-  }, [recommendationLifecycle]);
+    recommendationAbortRef.current?.abort();
+    recommendationGenerationRef.current += 1;
+  }, []);
 
   useEffect(() => {
     if (!floodAlertRescueRequest || !userLocation
@@ -1813,7 +1758,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
 
     recordSyncInFlightRef.current = true;
     try {
-      const rows = await api.get('/reports/mine').then((res) => (Array.isArray(res.data) ? res.data : []));
+      const rows = await api.get('/reports/rescue-summary', { params: { limit: 6 } })
+        .then((res) => (Array.isArray(res.data) ? res.data : []));
       const rescueRows = rows
         .filter((item: any) => String(item?.report_type || '').toLowerCase() === 'rescue')
         .slice(0, 6)
@@ -1838,49 +1784,46 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   }, []);
 
   useEffect(() => {
-    let active = true;
-
     async function bootstrap() {
       setLoading(true);
-      const locationMarker = beginPerformanceStage('request-rescue-live-location');
-      const locationResult = await requireLiveLocation(false);
-      endPerformanceStage(locationMarker, { success: locationResult.ok });
-      if (!active) return;
-      if (locationResult.ok) {
-        setUserLocation(locationResult.location);
+      const [, locationResult] = await Promise.allSettled([
+        loadEvacuationAreas(true),
+        requireLiveLocation(false),
+        loadRecentRescueRecords(),
+      ]);
+      if (locationResult.status === 'fulfilled' && locationResult.value.ok) {
+        setUserLocation(locationResult.value.location);
       } else {
-        // Never let a display fallback become an actionable rescue location.
-        setUserLocation(null);
+        setUserLocation({ latitude: 14.2128, longitude: 121.1671 });
       }
       setLoading(false);
     }
 
     bootstrap().catch(() => {
-      if (active) setLoading(false);
+      setLoading(false);
     });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [loadEvacuationAreas, loadRecentRescueRecords]);
 
   useFocusEffect(
     useCallback(() => {
       const refresh = () => {
+        if (!isNetworkAvailable()) return;
         loadRecentRescueRecords().catch(() => {});
-        loadEvacuationAreas().catch(() => {});
+        loadEvacuationAreas(true, rescueBarangay).catch(() => {});
       };
-      const historyTask = InteractionManager.runAfterInteractions(() => {
-        refresh();
+      refresh();
+
+      const refreshIntervalMs = requestStarted ? 4_000 : 30_000;
+      const timer = setInterval(refresh, refreshIntervalMs);
+      const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
+        if (available) refresh();
       });
-      loadEvacuationAreas().catch(() => {});
-      const timer = setInterval(refresh, requestStarted ? 4_000 : 30_000);
 
       return () => {
-        historyTask.cancel();
         clearInterval(timer);
+        unsubscribeNetwork();
       };
-    }, [loadEvacuationAreas, loadRecentRescueRecords, requestStarted]),
+    }, [loadEvacuationAreas, loadRecentRescueRecords, requestStarted, rescueBarangay]),
   );
 
   const selectedArea = useMemo(
@@ -1898,7 +1841,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   }
 
   useEffect(() => {
-    if (!isScreenFocused) return;
     if (!requestStarted || !userLocation || !selectedArea) {
       setRouteCoordinates([]);
       setRouteDistanceKm(null);
@@ -1908,6 +1850,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
 
     if (appliedRoadPlanAreaIdRef.current === selectedArea.id) {
+      appliedRoadPlanAreaIdRef.current = null;
       return;
     }
 
@@ -1928,7 +1871,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         setRouteDistanceKm(road.distanceKm);
         setRouteEtaText(formatEtaText(road.etaMinutes));
         setRouteSource('osrm');
-        appliedRoadPlanAreaIdRef.current = selectedArea.id;
       })
       .catch(() => {
         if (!active) {
@@ -1954,19 +1896,14 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       active = false;
       controller.abort();
     };
-  }, [isScreenFocused, requestStarted, selectedArea?.id, selectedArea?.latitude, selectedArea?.longitude, showNotice, userLocation]);
+  }, [requestStarted, selectedArea?.id, selectedArea?.latitude, selectedArea?.longitude, showNotice, userLocation]);
 
   const apiBaseUrl = String(api.defaults.baseURL || 'http://localhost:4000/api').replace(/\/$/, '');
 
-  const displayedMapAreas = useMemo(() => {
-    if (requestStarted && selectedArea) return [selectedArea];
-    return mapEvacuationAreas;
-  }, [mapEvacuationAreas, requestStarted, selectedArea]);
-
-  if (userLocation && mapVisualReady && !initialMapHtmlRef.current) {
+  if (userLocation && !initialMapHtmlRef.current) {
     initialMapHtmlRef.current = buildLeafletHtml(
       userLocation,
-      displayedMapAreas,
+      requestStarted && selectedArea ? [selectedArea] : mapEvacuationAreas,
       selectedAreaId,
       true,
       requestStarted,
@@ -1981,14 +1918,14 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     type: 'rescue-map-update',
     data: {
       userLocation,
-      allAreas: displayedMapAreas,
+      allAreas: requestStarted && selectedArea ? [selectedArea] : mapEvacuationAreas,
       selectedAreaId,
       showAreas: true,
       requestStarted,
       routeCoordinates,
-      ...(Platform.OS === 'web' ? { routeVisible: requestStarted } : {}),
+      ...(Platform.OS === 'web' && routeCoordinates.length > 1 ? { renderRequestedAt: Date.now() } : {}),
     },
-  }) : null, [displayedMapAreas, requestStarted, routeCoordinates, selectedAreaId, userLocation]);
+  }) : null, [mapEvacuationAreas, requestStarted, routeCoordinates, selectedArea, selectedAreaId, userLocation]);
 
   function applyProofImage(asset: ImagePicker.ImagePickerAsset) {
     setProofImageUri(asset.uri || null);
@@ -2025,13 +1962,17 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         type?: string;
         areaId?: string;
         visibility?: Partial<UserMapLayerVisibility>;
+        durationMs?: number;
       };
+      if (payload.type === 'rescue-map-rendered' && typeof payload.durationMs === 'number') {
+        recordPerformanceMeasurement('map-route-render', payload.durationMs);
+        return;
+      }
       if (payload.type === 'layer-visibility' && payload.visibility) {
         const nextVisibility = { ...layerVisibilityRef.current, ...payload.visibility };
-        if (nextVisibility.rainOverlay || nextVisibility.temperatureOverlay
-          || nextVisibility.humidityOverlay || nextVisibility.windOverlay) {
-          nextVisibility.floodHazard = false;
-        }
+        nextVisibility.floodHazard = !Boolean(
+          nextVisibility.rainOverlay || nextVisibility.temperatureOverlay || nextVisibility.humidityOverlay || nextVisibility.windOverlay
+        );
         layerVisibilityRef.current = nextVisibility;
         return;
       }
@@ -2046,38 +1987,53 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       return;
     }
 
-    if (Platform.OS === 'web') {
-      recommendationLifecycle.cancel();
-      setRoutingRecommendation(false);
-    }
+    let submissionLocation = userLocation;
+    let submissionBarangay = rescueBarangay;
     setSubmitting(true);
-    let latestAreas: EvacuationArea[];
     try {
-      latestAreas = await loadEvacuationAreas(true, false);
-    } catch {
-      setSubmitting(false);
-      showNotice('Capacity unavailable', 'Rescue was not submitted because current evacuation capacity could not be verified. Please try again.');
-      return;
-    }
-    const refreshedSelected = latestAreas.find((area) => area.id === selectedArea.id);
-    if (!refreshedSelected) {
-      setSubmitting(false);
-      setSelectedAreaId(null);
-      showNotice('Evacuation center unavailable', 'The selected evacuation center is no longer in the live capacity list. Please calculate a new route.');
-      return;
-    }
+      const locationResult = await requireEmergencyRoutingLocation(userLocation);
+      if (!locationResult.ok) {
+        showNotice('Location unavailable', locationResult.message);
+        return;
+      }
+      const authoritativeLocation = locationResult.location;
+      let authoritativeBarangay = await assignAuthBarangayFromLocation(
+        authoritativeLocation.latitude,
+        authoritativeLocation.longitude,
+      ).then((response) => String(response.data?.barangayName || '').trim()).catch(() => '');
+      if (!authoritativeBarangay && testModeEnabled) authoritativeBarangay = rescueBarangay;
+      if (!authoritativeBarangay) {
+        showNotice('Barangay unavailable', 'Your current barangay could not be verified. Refresh your location and try again.');
+        return;
+      }
+      submissionLocation = authoritativeLocation;
+      submissionBarangay = authoritativeBarangay;
 
-    if (!isInSupportedRoutingBarangay(refreshedSelected)) {
-      setSelectedAreaId(null);
-      showNotice('Unsupported evacuation center', 'The selected evacuation center is outside the six supported barangays. Please calculate a new route.');
-      setSubmitting(false);
-      return;
-    }
+      const latestAreas = await loadEvacuationAreas(true, authoritativeBarangay, undefined, true);
+      const refreshedSelected = latestAreas.find((area) => area.id === selectedArea.id);
+      if (!refreshedSelected) {
+        showNotice(
+          Platform.OS === 'web' ? 'Evacuation center is no longer available' : 'Evacuation center unavailable',
+          Platform.OS === 'web' ? 'Please find another route before sending your rescue request.' : 'The selected evacuation center is no longer available. Recalculate the route before submitting.',
+        );
+        return;
+      }
 
-    if (!hasCapacityFor(refreshedSelected, peopleCount)) {
-      setRoutingRecommendation(true);
-      try {
-        const plan = await resolveBestRoadPlan(userLocation, latestAreas, peopleCount);
+      setUserLocation(authoritativeLocation);
+      setRescueBarangay(authoritativeBarangay);
+
+      const hasLocalCapacity = latestAreas.some((area) =>
+        isInBarangay(area, authoritativeBarangay) && hasCapacityFor(area, peopleCount));
+      if (!isInBarangay(refreshedSelected, authoritativeBarangay) && hasLocalCapacity) {
+        setSelectedAreaId(null);
+        showNotice('Select a local center', `Rescue requests from Barangay ${authoritativeBarangay} must use an evacuation center in the same barangay.`);
+        return;
+      }
+
+      if (!hasCapacityFor(refreshedSelected, peopleCount)) {
+        setRoutingRecommendation(true);
+        try {
+          const plan = await resolveBestRoadPlan(authoritativeLocation, latestAreas, authoritativeBarangay, peopleCount);
         if (plan) {
           applyRoadPlan(plan);
           showNotice(
@@ -2088,17 +2044,34 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           setSelectedAreaId(null);
           showNotice('No reachable evacuation area', 'No available evacuation center is reachable through the current road network.');
         }
-      } catch {
-        setSelectedAreaId(null);
-        showNotice('Road routing unavailable', 'Unable to verify another reachable evacuation center right now.');
-      } finally {
-        setRoutingRecommendation(false);
+        } catch {
+          setSelectedAreaId(null);
+          showNotice('Road routing unavailable', 'Unable to verify another reachable evacuation center right now.');
+        } finally {
+          setRoutingRecommendation(false);
+        }
+        return;
       }
-      setSubmitting(false);
-      return;
-    }
 
-    try {
+      let verifiedRoute;
+      try {
+        verifiedRoute = await fetchRoadRoute(authoritativeLocation, {
+          latitude: refreshedSelected.latitude,
+          longitude: refreshedSelected.longitude,
+        }, true, 3);
+      } catch {
+        showNotice(
+          Platform.OS === 'web' ? 'Route could not be checked' : 'Road routing unavailable',
+          Platform.OS === 'web' ? 'We could not confirm the road route. Find the route again before sending your request.' : 'The selected evacuation route could not be verified. Recalculate the route before submitting.',
+        );
+        return;
+      }
+      setRouteCoordinates(verifiedRoute.routeCoordinates);
+      setRouteDistanceKm(verifiedRoute.distanceKm);
+      setRouteEtaText(formatEtaText(verifiedRoute.etaMinutes));
+      setRouteSource('osrm');
+
+      const locationText = `Lat ${authoritativeLocation.latitude.toFixed(6)}, Lng ${authoritativeLocation.longitude.toFixed(6)}`;
       const session = await loadSession();
       const token = String(session?.token || '').trim();
       if (!token) {
@@ -2110,24 +2083,15 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       setApiAuthorizationToken(token);
       const fullName = `${session?.user?.firstName || ''} ${session?.user?.lastName || ''}`.trim() || session?.user?.username || '';
       const contactNumber = session?.user?.contactNumber || '';
-      const submissionLocationResult = await requireLiveLocation(true, { requireCurrentPosition: true });
-      if (!submissionLocationResult.ok) {
-        showNotice('Location required', submissionLocationResult.message);
-        return;
-      }
-      const submissionLocation = submissionLocationResult.location;
-      setUserLocation(submissionLocation);
 
-      const { data: createdReport } = await api.post('/reports', {
+      await api.post('/reports', {
         reportType: 'rescue',
+        testModeBypassServiceArea: testModeEnabled,
         incidentType: 'Request Rescue',
-        location: `Lat ${submissionLocation.latitude.toFixed(6)}, Lng ${submissionLocation.longitude.toFixed(6)}`,
-        latitude: submissionLocation.latitude,
-        longitude: submissionLocation.longitude,
-        locationCapturedAt: submissionLocation.capturedAt,
-        locationAccuracyMeters: submissionLocation.accuracyMeters,
-        testModeEnabled,
-        evacuationAreaId: selectedArea.id,
+        location: locationText,
+        latitude: authoritativeLocation.latitude,
+        longitude: authoritativeLocation.longitude,
+        evacuationAreaId: refreshedSelected.id,
         evacuationAreaName: refreshedSelected.name,
         arePeopleTrapped: true,
         estimatedPeople: peopleCount,
@@ -2154,25 +2118,21 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       setRouteSource(null);
       await loadRecentRescueRecords();
 
-      const destinationAdvisory = createdReport?.evacuation_selection_advisory
-        ? ` ${String(createdReport.evacuation_selection_advisory)}`
-        : '';
-      showNotice(
-        Platform.OS === 'web' ? 'Rescue request sent' : 'Request submitted',
-        Platform.OS === 'web'
-          ? `${hasVerifiedAlertProof ? 'Your flood warning was used to confirm the request. No photo was needed.' : 'Your rescue request and photo were sent.'}${destinationAdvisory}`
-          : `${hasVerifiedAlertProof
-            ? 'Your rescue request has been submitted using the official water-level alert as verification.'
-            : 'Your rescue request has been submitted with image proof.'}${destinationAdvisory}`,
-      );
+      showNotice('Request submitted', hasVerifiedAlertProof
+        ? Platform.OS === 'web'
+          ? 'Your request was sent. The official flood warning confirmed your situation, so no photo was needed.'
+          : 'Your rescue request has been submitted using the official water-level alert as verification.'
+        : Platform.OS === 'web'
+          ? 'Your rescue request and photo were sent.'
+          : 'Your rescue request has been submitted with image proof.');
     } catch (err: any) {
       const status = Number(err?.response?.status || 0);
       const errorCode = String(err?.response?.data?.code || '');
-      if (errorCode === 'NO_AVAILABLE_EVACUATION_AREA' && userLocation) {
+      if (errorCode === 'NO_AVAILABLE_EVACUATION_AREA' && submissionLocation) {
         setRoutingRecommendation(true);
         try {
-          const refreshedAreas = await loadEvacuationAreas(true, false);
-          const replacementPlan = await resolveBestRoadPlan(userLocation, refreshedAreas, peopleCount);
+          const refreshedAreas = await loadEvacuationAreas(true, submissionBarangay, undefined, true);
+          const replacementPlan = await resolveBestRoadPlan(submissionLocation, refreshedAreas, submissionBarangay, peopleCount);
           if (replacementPlan) {
             applyRoadPlan(replacementPlan);
             showNotice(
@@ -2209,6 +2169,15 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
   }
 
+  if (loading || !userLocation || !mapHtml) {
+    return (
+      <View style={st.loadingWrap}>
+        <ActivityIndicator size="large" color="#0d3558" />
+        <Text style={st.loadingText}>Preparing map...</Text>
+      </View>
+    );
+  }
+
   function statusLabel(status: RescueRecord['status']) {
     if (Platform.OS === 'web') {
       if (status === 'Pending') return 'Waiting for review';
@@ -2221,30 +2190,16 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   }
 
   const isAlertVerifiedRequest = Number.isInteger(floodAlertNotificationId);
-  const locationVerified = !loading && Boolean(userLocation);
-  const webPreSubmissionRoute = Platform.OS === 'web' && requestStarted ? selectedArea : null;
-  const webRouteReady = Boolean(webPreSubmissionRoute && routeSource === 'osrm');
-  const webRouteLoading = Boolean(webPreSubmissionRoute && routingRecommendation && !webRouteReady);
-  const webRouteUnavailable = Boolean(webPreSubmissionRoute && !routingRecommendation && !webRouteReady);
-  const routeBlocksSubmission = Platform.OS !== 'web'
-    && (routeSource !== 'osrm' || routingRecommendation);
-  const submitDisabled = (!isAlertVerifiedRequest && (!proofImageUri || !proofImageBase64))
-    || !selectedArea
-    || routeBlocksSubmission
-    || submitting;
 
   return (
     <View style={st.root}>
       {noticeModal}
       <DashboardHeader />
 
-      <ScrollView contentContainerStyle={[st.scrollContent, {
-        paddingHorizontal: horizontalPadding,
-        maxWidth: isWebDesktop ? WEB_DESKTOP_MAP_WIDTH : MAX_MAP_CONTENT_WIDTH,
-      }]}>
+      <ScrollView contentContainerStyle={[st.scrollContent, { paddingHorizontal: horizontalPadding }]}>
         <Text style={st.pageTitle}>Request Rescue</Text>
         {/* Fullscreen map modal */}
-        {isScreenFocused && isMapFullscreen && mapVisualReady && mapHtml ? <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setIsMapFullscreen(false)}>
+        {isScreenFocused && mapVisualReady && isMapFullscreen ? <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setIsMapFullscreen(false)}>
           <View style={{ flex: 1, backgroundColor: '#000' }}>
             <PlatformMap style={{ flex: 1 }} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
             {/* Exit fullscreen — bottom-right */}
@@ -2258,68 +2213,19 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           </View>
         </Modal> : null}
 
-        <View style={[st.mapContainer, isWebDesktop && {
-          height: Math.min(620, Math.max(440, viewportHeight - 270)),
-          maxHeight: 620,
-          aspectRatio: undefined,
-        }]}>
-          {!isMapFullscreen && mapVisualReady && mapHtml
+        <View style={st.mapContainer}>
+          {isScreenFocused && !isMapFullscreen && mapVisualReady
             ? <PlatformMap style={st.map} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
-            : <View style={[st.map, st.mapPlaceholder]}>
-                <ActivityIndicator size="small" color="#0d3558" />
-                <Text style={st.mapPlaceholderTitle}>Preparing rescue map</Text>
-                <Text style={st.mapPlaceholderText}>The screen is ready while location and map layers load.</Text>
-              </View>}
+            : <View style={st.map} />}
           {/* Fullscreen enter — bottom-right */}
           <TouchableOpacity
             style={st.fsEnterBtn}
             activeOpacity={0.85}
-            disabled={!mapHtml}
             onPress={() => setIsMapFullscreen(true)}
           >
             <MaterialCommunityIcons name="fullscreen" size={18} color="#fff" />
           </TouchableOpacity>
         </View>
-
-        {webPreSubmissionRoute ? (
-          <View style={st.submittedRouteCard} accessibilityLiveRegion="polite">
-            <View style={st.submittedRouteHeader}>
-              <MaterialCommunityIcons name="map-marker-path" size={22} color="#15803d" />
-              <View style={st.submittedRouteHeaderCopy}>
-                <Text style={st.submittedRouteTitle}>{Platform.OS === 'web' ? 'Route to Evacuation Center' : 'Suggested evacuation route'}</Text>
-                <Text style={st.submittedRouteDestination}>{webPreSubmissionRoute.name}</Text>
-              </View>
-            </View>
-            {webRouteLoading ? (
-              <View style={st.submittedRouteLoading}>
-                <ActivityIndicator size="small" color="#15803d" />
-                <Text style={st.submittedRouteStatus}>Loading the road route...</Text>
-              </View>
-            ) : null}
-            {webRouteReady ? (
-              <View style={st.submittedRouteMetrics}>
-                <View style={st.submittedRouteMetric}>
-                  <Text style={st.submittedRouteMetricLabel}>{Platform.OS === 'web' ? 'Travel distance to center' : 'Road distance'}</Text>
-                  <Text style={st.submittedRouteMetricValue}>
-                    {routeDistanceKm === null ? '-' : `${routeDistanceKm.toFixed(2)} km`}
-                  </Text>
-                </View>
-                <View style={st.submittedRouteMetric}>
-                  <Text style={st.submittedRouteMetricLabel}>{Platform.OS === 'web' ? 'Estimated travel time to center' : 'Estimated travel time'}</Text>
-                  <Text style={st.submittedRouteMetricValue}>{routeEtaText || '-'}</Text>
-                </View>
-              </View>
-            ) : null}
-            {webRouteUnavailable ? (
-              <Text style={st.submittedRouteError}>
-                {Platform.OS === 'web' ? 'The evacuation center was found, but the road route could not be loaded. You can still add a photo and send the rescue request.' : 'The evacuation center was identified, but its suggested road route could not be loaded. You can still provide proof and submit the rescue request.'}
-              </Text>
-            ) : null}
-            <Text style={st.submittedRouteDisclaimer}>
-              This is a suggested road route only. It is not verified flood-free.
-            </Text>
-          </View>
-        ) : null}
 
         {requestStarted ? (
           <KeyboardAvoidingView
@@ -2348,11 +2254,13 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                   style={[
                     st.submitBtn,
                     isAlertVerifiedRequest && st.centeredSubmitButton,
-                    submitDisabled ? st.submitBtnDisabled : null,
+                    (!isAlertVerifiedRequest && (!proofImageUri || !proofImageBase64)) || !selectedArea || routeSource !== 'osrm' || routingRecommendation || submitting
+                      ? st.submitBtnDisabled
+                      : null,
                   ]}
                   activeOpacity={0.88}
-                  disabled={submitDisabled}
-                  onPress={() => { void handleSubmitRescue(); }}
+                  disabled={(!isAlertVerifiedRequest && (!proofImageUri || !proofImageBase64)) || !selectedArea || routeSource !== 'osrm' || routingRecommendation || submitting}
+                  onPress={handleSubmitRescue}
                 >
                   {submitting ? <ActivityIndicator color="#fff" /> : <Text style={st.submitBtnText}>{Platform.OS === 'web' ? 'Send Rescue Request' : 'Submit'}</Text>}
                 </TouchableOpacity>
@@ -2361,7 +2269,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             <View style={[st.peopleSelector, isSmall && st.stackOnSmall]}>
               <View style={st.peopleSelectorCopy}>
                 <Text style={st.peopleSelectorLabel}>{Platform.OS === 'web' ? 'People who need help' : 'People needing rescue'}</Text>
-                <Text style={st.peopleSelectorHint}>{Platform.OS === 'web' ? 'Enter how many people need transport to an evacuation center.' : 'This number will be transported to the evacuation site.'}</Text>
+                <Text style={st.peopleSelectorHint}>{Platform.OS === 'web' ? 'Enter how many people need transport to the evacuation center.' : 'This number will be transported to the evacuation site.'}</Text>
               </View>
               <View style={st.peopleSelectorControls}>
                 <TouchableOpacity
@@ -2387,7 +2295,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               style={st.notesInput}
               value={rescueNotes}
               onChangeText={setRescueNotes}
-              placeholder={Platform.OS === 'web' ? 'Add details, such as injuries or help you need (optional)' : 'Add notes (optional) — describe your situation, number of people, injuries, etc.'}
+              placeholder={Platform.OS === 'web' ? 'Add details (optional), such as injuries or immediate dangers.' : 'Add notes (optional) — describe your situation, number of people, injuries, etc.'}
               placeholderTextColor="#94a3b8"
               multiline
               numberOfLines={3}
@@ -2408,18 +2316,16 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             <View style={{ marginLeft: 8, flex: 1 }}>
               <Text style={st.areaName}>Your Current Location</Text>
               <Text style={st.areaAddr}>
-                {userLocation
-                  ? `${userLocation.latitude.toFixed(5)}°N, ${userLocation.longitude.toFixed(5)}°E`
-                  : 'Verifying current location…'}
+                {userLocation.latitude.toFixed(5)}°N, {userLocation.longitude.toFixed(5)}°E
               </Text>
             </View>
           </View>
 
           {!requestStarted ? <View style={st.actionWrap}>
             <TouchableOpacity
-              style={[st.actionBtn, !locationVerified && st.actionBtnDisabled]}
+              style={st.actionBtn}
               activeOpacity={0.88}
-              disabled={!locationVerified || routingRecommendation}
+              disabled={routingRecommendation}
               onPress={() => {
                 setFloodAlertNotificationId(null);
                 beginRescueRequest().catch(() => {
@@ -2428,7 +2334,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               }}
             >
               <Text style={st.actionText}>
-                {!locationVerified ? 'Verifying Location...' : routingRecommendation ? Platform.OS === 'web' ? 'Finding a Route...' : 'Finding Road Route...' : Platform.OS === 'web' ? 'Request Rescue' : 'Send Rescue Request'}
+                {routingRecommendation
+                  ? Platform.OS === 'web' ? 'Finding a Route...' : 'Finding Road Route...'
+                  : Platform.OS === 'web' ? 'Request Rescue' : 'Send Rescue Request'}
               </Text>
             </TouchableOpacity>
           </View> : null}
@@ -2436,7 +2344,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           {requestStarted ? (
             <>
               <Text style={st.areaSectionTitle}>{Platform.OS === 'web' ? 'Evacuation Center' : 'Nearest Evacuation Center'}</Text>
-              <Text style={st.areaCountText}>{Platform.OS === 'web' ? 'The closest available center with a usable road route is selected automatically.' : 'The shortest reachable route is assigned automatically and cannot be changed.'}</Text>
+              <Text style={st.areaCountText}>{Platform.OS === 'web' ? 'We choose the closest available center with a usable road route.' : 'The shortest reachable route is assigned automatically and cannot be changed.'}</Text>
 
               {selectedArea ? (
                 <View style={[st.areaCard, st.areaCardSelected]}>
@@ -2471,7 +2379,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                 <View style={st.areaHintCard}>
                   <Text style={st.areaHintText}>
                     {routingRecommendation
-                      ? 'Comparing road distance and reachability for every available evacuation center...'
+                      ? preliminaryAreaName
+                        ? Platform.OS === 'web' ? `Checking space and the road route to ${preliminaryAreaName}...` : `Preliminary local candidate: ${preliminaryAreaName}. Validating live capacity and a reachable driving route...`
+                        : Platform.OS === 'web' ? 'Checking your location, available space, and road routes...' : 'Validating GPS, barangay jurisdiction, live capacity, and reachable driving routes...'
                       : 'No road-reachable evacuation center is currently available.'}
                   </Text>
                 </View>
@@ -2528,12 +2438,11 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           }]}
           activeOpacity={0.9}
           onPress={() => {
-            const attemptNumber = recommendationAttemptRef.current;
-            const cancelMarker = beginPerformanceStage('request-rescue-cancel');
-            recommendationLifecycle.cancel();
+            recommendationAbortRef.current?.abort();
+            recommendationGenerationRef.current += 1;
             setRoutingRecommendation(false);
+            setPreliminaryAreaName('');
             setRequestStarted(false);
-            appliedRoadPlanAreaIdRef.current = null;
             layerVisibilityRef.current = { ...layerVisibilityRef.current, route: false };
             setSelectedAreaId(null);
             setProofImageUri(null);
@@ -2545,7 +2454,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             setRouteDistanceKm(null);
             setRouteEtaText(null);
             setRouteSource(null);
-            endPerformanceStage(cancelMarker, { success: false, outcome: 'cancelled', attemptNumber });
           }}
         >
           <MaterialCommunityIcons name="close-circle-outline" size={17} color="#fff" />
@@ -2558,7 +2466,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
 
 const st = StyleSheet.create({
   root: { flex: 1, backgroundColor: editorial.background },
-  scrollContent: { flexGrow: 1, width: '100%', maxWidth: 920, boxSizing: 'border-box', alignSelf: 'center', paddingTop: 16, paddingBottom: 110, backgroundColor: editorial.background },
+  loadingWrap: { flex: 1, backgroundColor: editorial.background, alignItems: 'center', justifyContent: 'center' },
+  loadingText: { color: '#475569', marginTop: 10, fontSize: 13, fontWeight: '600' },
+
+  scrollContent: { flexGrow: 1, width: '100%', maxWidth: 920, alignSelf: 'center', paddingTop: 16, paddingBottom: 110, backgroundColor: editorial.background },
   pageTitle: { color: editorial.ink, fontSize: 26, lineHeight: 31, fontWeight: '800', marginBottom: 6 },
 
   mapContainer: {
@@ -2566,30 +2477,6 @@ const st = StyleSheet.create({
     borderWidth: 1, borderColor: editorial.border, aspectRatio: 1.08, minHeight: 280, maxHeight: 420, backgroundColor: editorial.surface,
   },
   map: { flex: 1 },
-  mapPlaceholder: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, backgroundColor: '#f8fafc' },
-  mapPlaceholderTitle: { marginTop: 10, color: editorial.ink, fontSize: 14, fontWeight: '800' },
-  mapPlaceholderText: { marginTop: 4, color: '#64748b', fontSize: 11, lineHeight: 16, textAlign: 'center' },
-  submittedRouteCard: {
-    marginTop: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: '#86efac',
-    borderRadius: 12,
-    backgroundColor: '#f0fdf4',
-  },
-  submittedRouteHeader: { flexDirection: 'row', alignItems: 'flex-start' },
-  submittedRouteHeaderCopy: { flex: 1, minWidth: 0, marginLeft: 9 },
-  submittedRouteTitle: { color: '#14532d', fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  submittedRouteDestination: { color: editorial.ink, fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 1 },
-  submittedRouteLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
-  submittedRouteStatus: { color: '#475569', fontSize: 12, lineHeight: 17, fontWeight: '600' },
-  submittedRouteMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  submittedRouteMetric: { flexGrow: 1, flexBasis: 180, minWidth: 0, padding: 9, borderRadius: 9, backgroundColor: '#ffffff' },
-  submittedRouteMetricLabel: { color: editorial.muted, fontSize: 11, lineHeight: 15, fontWeight: '700' },
-  submittedRouteMetricValue: { color: '#166534', fontSize: 14, lineHeight: 19, fontWeight: '800', marginTop: 2 },
-  submittedRouteError: { color: '#9a3412', fontSize: 12, lineHeight: 18, fontWeight: '600', marginTop: 10 },
-  submittedRouteDisclaimer: { color: '#475569', fontSize: 11, lineHeight: 16, marginTop: 10 },
   fsEnterBtn: {
     position: 'absolute', bottom: 10, right: 10,
     backgroundColor: 'rgba(15,23,42,0.82)', borderRadius: 8,
@@ -2653,7 +2540,6 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 13,
   },
-  actionBtnDisabled: { opacity: 0.55 },
   actionText: { color: '#fff', fontSize: 18, fontWeight: '900' },
   floatingCancelBtn: {
     position: 'absolute',

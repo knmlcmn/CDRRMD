@@ -1,19 +1,10 @@
 import axios from 'axios';
 import Constants from 'expo-constants';
 import { NativeModules, Platform } from 'react-native';
-import {
-  clearSession,
-  loadSession,
-  saveSession,
-  SessionData,
-  type AuthorizationUpdateReason,
-} from './session';
-import {
-  isCurrentAuthRequest,
-  isRefreshableAuthFailure,
-  shouldRetryRotatedAccessToken,
-} from './authRequestPolicy';
+import { clearSession, loadSession, saveSession, SessionData } from './session';
 import { beginApiRequest, endApiRequest } from '../utils/performanceDiagnostics';
+import { isNetworkAvailable } from './networkState';
+import { shouldTryAlternateApiHost } from './requestRetryPolicy';
 
 function parseHost(value?: string | null) {
   // Accept either full URL or host:port values and normalize to host only.
@@ -164,16 +155,11 @@ function stableRequestValue(value: unknown) {
 // Share an in-flight response between simultaneous identical reads. This does
 // not cache completed responses or delay subsequent rescue/notification polls.
 api.get = ((url: string, config?: Parameters<typeof originalGet>[1]) => {
-  // A caller-owned signal defines a distinct lifecycle. Sharing that promise
-  // would let cancelling an obsolete SOS attempt also cancel its replacement.
-  if (config?.signal) return originalGet(url, config);
   const headers = config?.headers as Record<string, unknown> | undefined;
   const explicitAuthorization = String(headers?.Authorization || headers?.authorization || '');
-  const cacheControl = String(headers?.['Cache-Control'] || headers?.['cache-control'] || '');
   const key = [
     authRequestGeneration,
     explicitAuthorization,
-    cacheControl,
     config?.baseURL || api.defaults.baseURL || '',
     url,
     stableRequestValue(config?.params),
@@ -188,19 +174,12 @@ api.get = ((url: string, config?: Parameters<typeof originalGet>[1]) => {
 }) as typeof api.get;
 
 let refreshingPromise: Promise<SessionData | null> | null = null;
-let refreshingGeneration: number | null = null;
 let authFailureHandler: (() => void) | null = null;
 
-export function setApiAuthorizationToken(
-  token: string | null,
-  reason: AuthorizationUpdateReason = 'session',
-) {
+export function setApiAuthorizationToken(token: string | null) {
   const nextAuthorization = token ? `Bearer ${token}` : '';
   const currentAuthorization = String(api.defaults.headers.common.Authorization || '');
-  // Refresh rotation stays within one authenticated account. Login, logout,
-  // and account switching still advance the generation and invalidate every
-  // request owned by the previous session.
-  if (nextAuthorization !== currentAuthorization && reason !== 'refresh') authRequestGeneration += 1;
+  if (nextAuthorization !== currentAuthorization) authRequestGeneration += 1;
 
   if (token) {
     api.defaults.headers.common.Authorization = nextAuthorization;
@@ -213,22 +192,18 @@ export function setAuthFailureHandler(handler: (() => void) | null) {
   authFailureHandler = handler;
 }
 
-async function refreshAccessToken(requestGeneration: number) {
-  if (refreshingPromise && refreshingGeneration === requestGeneration) {
+async function refreshAccessToken() {
+  if (refreshingPromise) {
     // Deduplicate concurrent refresh attempts triggered by multiple requests.
     return refreshingPromise;
   }
 
-  const refreshGeneration = requestGeneration;
-  const request = (async () => {
+  refreshingPromise = (async () => {
     const current = await loadSession();
-    if (refreshGeneration !== authRequestGeneration) return null;
     const refreshToken = String(current?.refreshToken || '').trim();
     if (!current || !refreshToken) {
-      if (refreshGeneration === authRequestGeneration) {
-        await clearSession();
-        authFailureHandler?.();
-      }
+      await clearSession();
+      authFailureHandler?.();
       return null;
     }
 
@@ -247,43 +222,27 @@ async function refreshAccessToken(requestGeneration: number) {
       throw new Error('Missing access token in refresh response.');
     }
 
-    // A logout or account switch happened while refresh was in flight. Never
-    // allow that stale response to resurrect the previous authenticated user.
-    if (refreshGeneration !== authRequestGeneration) return null;
-
-    const saved = await saveSession(
-      nextSession,
-      () => refreshGeneration === authRequestGeneration,
-      'refresh',
-    );
-    if (!saved || refreshGeneration !== authRequestGeneration) return null;
+    await saveSession(nextSession);
     return nextSession;
   })()
     .catch(async () => {
-      if (refreshGeneration === authRequestGeneration) {
-        await clearSession();
-        authFailureHandler?.();
-      }
+      await clearSession();
+      authFailureHandler?.();
       return null;
     })
     .finally(() => {
-      if (refreshingPromise === request) {
-        refreshingPromise = null;
-        refreshingGeneration = null;
-      }
+      refreshingPromise = null;
     });
 
-  refreshingPromise = request;
-  refreshingGeneration = refreshGeneration;
-  return request;
+  return refreshingPromise;
 }
 
 api.interceptors.request.use(async (config) => {
-  const authConfig = config as any;
-  // Keep the original generation through retries. A delayed request from a
-  // logged-out resident must never become a request owned by a new rescuer.
-  if (typeof authConfig.__authRequestGeneration !== 'number') {
-    authConfig.__authRequestGeneration = authRequestGeneration;
+  if (!isNetworkAvailable()) {
+    const offlineError = new Error('Network is offline') as Error & { code?: string; config?: unknown };
+    offlineError.code = 'ERR_OFFLINE';
+    offlineError.config = config;
+    throw offlineError;
   }
   const headers = config.headers as Record<string, string> | undefined;
   const token =
@@ -297,7 +256,6 @@ api.interceptors.request.use(async (config) => {
       nextHeaders.Authorization = `Bearer ${session.token}`;
       config.headers = nextHeaders as any;
       setApiAuthorizationToken(session.token);
-      authConfig.__authRequestGeneration = authRequestGeneration;
     }
   }
 
@@ -309,13 +267,11 @@ api.interceptors.response.use(
   async (error) => {
     const original = error?.config || {};
 
-    // Responses from a logged-out or replaced account must not retry, refresh,
-    // or clear the new account's session.
-    if (!isCurrentAuthRequest(original.__authRequestGeneration, authRequestGeneration)) {
-      throw error;
-    }
-
-    if (isConnectivityError(error) && !original.__hostRetried && !configuredApiBase) {
+    if (isConnectivityError(error) && shouldTryAlternateApiHost({
+      configuredApiBase: Boolean(configuredApiBase),
+      candidateCount: candidateHosts.length,
+      alreadyRetried: Boolean(original.__hostRetried),
+    })) {
       original.__hostRetried = true;
       const nextHost = await resolveHealthyHost();
       setApiHost(nextHost);
@@ -332,33 +288,15 @@ api.interceptors.response.use(
       throw error;
     }
 
-    const requestAuthorization = String(original.headers?.Authorization || original.headers?.authorization || '');
-    const currentAuthorization = String(api.defaults.headers.common.Authorization || '');
-    if (shouldRetryRotatedAccessToken({
-      status,
-      code,
-      retried: original.__retried,
-      requestAuthorization,
-      currentAuthorization,
-    })) {
-      original.__retried = true;
-      original.headers = original.headers || {};
-      original.headers.Authorization = currentAuthorization;
-      return api.request(original);
-    }
-
-    const tokenProblem = isRefreshableAuthFailure(
-      status,
-      code,
-      error?.response?.data?.message,
-    );
-    if (!tokenProblem || original.__retried || original.__skipAuthRefresh) {
+    const tokenProblem =
+      status === 401 &&
+      (code.startsWith('AUTH_TOKEN_') || /token/i.test(String(error?.response?.data?.message || '')));
+    if (!tokenProblem || original.__retried) {
       throw error;
     }
 
-    const refreshedSession = await refreshAccessToken(original.__authRequestGeneration);
+    const refreshedSession = await refreshAccessToken();
     if (!refreshedSession?.token) {
-      if (!isCurrentAuthRequest(original.__authRequestGeneration, authRequestGeneration)) throw error;
       await clearSession();
       authFailureHandler?.();
       throw error;
@@ -417,11 +355,9 @@ type PublicAuthPath =
 export async function postAuth(path: PublicAuthPath, payload: unknown) {
   const host = await getHealthyHost();
   const timeout = path === '/auth/register' ? 30000 : 15000;
-  const marker = beginApiRequest('POST', path);
 
   try {
     const response = await axios.post(`${host}/api${path}`, payload, { timeout });
-    endApiRequest(marker, response.status, false);
     setApiHost(host);
 
     if (response.data?.token) {
@@ -429,33 +365,18 @@ export async function postAuth(path: PublicAuthPath, payload: unknown) {
     }
     return response;
   } catch (error) {
-    if (!isConnectivityError(error)) {
-      endApiRequest(marker, (error as any)?.response?.status ?? null, true);
+    if (!isConnectivityError(error) || configuredApiBase || candidateHosts.length <= 1) {
       throw error;
     }
 
-    // Deployed builds have one authoritative backend. Probing and retrying the
-    // same Vercel host turned a 15-second failure into a hidden ~35-second wait.
-    // Surface the bounded error and let the user choose a visible retry.
-    if (configuredApiBase) {
-      endApiRequest(marker, (error as any)?.response?.status ?? null, true);
-      throw error;
-    }
+    const nextHost = await resolveHealthyHost();
+    const response = await axios.post(`${nextHost}/api${path}`, payload, { timeout });
+    setApiHost(nextHost);
 
-    try {
-      const nextHost = await resolveHealthyHost();
-      const response = await axios.post(`${nextHost}/api${path}`, payload, { timeout });
-      endApiRequest(marker, response.status, false);
-      setApiHost(nextHost);
-
-      if (response.data?.token) {
-        setApiAuthorizationToken(response.data.token);
-      }
-      return response;
-    } catch (retryError) {
-      endApiRequest(marker, (retryError as any)?.response?.status ?? null, true);
-      throw retryError;
+    if (response.data?.token) {
+      setApiAuthorizationToken(response.data.token);
     }
+    return response;
   }
 }
 
@@ -467,7 +388,7 @@ export async function getAuthMe() {
     setApiHost(host);
     return response;
   } catch (error) {
-    if (!isConnectivityError(error)) {
+    if (!isConnectivityError(error) || configuredApiBase || candidateHosts.length <= 1) {
       throw error;
     }
 
@@ -475,13 +396,6 @@ export async function getAuthMe() {
     setApiHost(nextHost);
     return api.get('/auth/me');
   }
-}
-
-export function logoutAuthSession(accessToken: string) {
-  return api.post('/auth/logout', undefined, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    __skipAuthRefresh: true,
-  } as any);
 }
 
 export async function putAuthMe(payload: {
@@ -500,7 +414,7 @@ export async function putAuthMe(payload: {
     setApiHost(host);
     return response;
   } catch (error) {
-    if (!isConnectivityError(error)) {
+    if (!isConnectivityError(error) || configuredApiBase || candidateHosts.length <= 1) {
       throw error;
     }
 
@@ -510,70 +424,21 @@ export async function putAuthMe(payload: {
   }
 }
 
-export async function assignAuthBarangayFromLocation(
-  latitude: number,
-  longitude: number,
-  signal?: AbortSignal,
-) {
+export async function assignAuthBarangayFromLocation(latitude: number, longitude: number) {
   const host = await getHealthyHost();
   const payload = { latitude, longitude };
 
   try {
-    const response = await api.put('/auth/location-barangay', payload, { signal });
+    const response = await api.put('/auth/location-barangay', payload);
     setApiHost(host);
     return response;
   } catch (error) {
-    if (signal?.aborted || configuredApiBase || !isConnectivityError(error)) {
+    if (!isConnectivityError(error) || configuredApiBase || candidateHosts.length <= 1) {
       throw error;
     }
 
     const nextHost = await resolveHealthyHost();
     setApiHost(nextHost);
-    return api.put('/auth/location-barangay', payload, { signal });
-  }
-}
-
-export async function previewRescueRouting(
-  latitude: number,
-  longitude: number,
-  testModeEnabled: boolean,
-  signal?: AbortSignal,
-) {
-  try {
-    return await api.post<{
-    handlingBarangay: string;
-    outsideNormalServiceArea: boolean;
-    selectionMethod: 'containing-polygon' | 'nearest-polygon-boundary';
-    distanceToBoundaryKm: number | null;
-    }>('/reports/routing-preview', { latitude, longitude, testModeEnabled }, { signal });
-  } catch (error: any) {
-    const status = Number(error?.response?.status || 0);
-    if (signal?.aborted || (status !== 404 && status !== 405)) throw error;
-    if (testModeEnabled) {
-      throw Object.assign(new Error('The server must be updated before Test Mode rescue routing can be used.'), {
-        response: {
-          status: 426,
-          data: {
-            code: 'ROUTING_PREVIEW_UPGRADE_REQUIRED',
-            message: 'The server must be updated before Test Mode rescue routing can be used.',
-          },
-        },
-      });
-    }
-
-    // Old servers can still authoritatively validate an in-polygon location.
-    // Never use this fallback for Test Mode because the old endpoint cannot
-    // perform nearest-polygon-boundary selection.
-    const legacyResponse = await assignAuthBarangayFromLocation(latitude, longitude, signal);
-    const handlingBarangay = String(legacyResponse.data?.barangayName || '').trim();
-    return {
-      ...legacyResponse,
-      data: {
-        handlingBarangay,
-        outsideNormalServiceArea: false,
-        selectionMethod: 'containing-polygon' as const,
-        distanceToBoundaryKm: null,
-      },
-    };
+    return api.put('/auth/location-barangay', payload);
   }
 }

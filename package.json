@@ -25,13 +25,11 @@
     "user-app",
     "backend"
   ],
+  "overrides": {
+    "shell-quote": "^1.12.0"
+  },
   "devDependencies": {
     "concurrently": "^9.2.1",
     "kill-port": "^2.0.1"
-  },
-  "overrides": {
-    "concurrently": {
-      "shell-quote": "1.12.0"
-    }
   }
 }
