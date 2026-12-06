@@ -234,7 +234,7 @@ function buildLeafletHtml(
     showAreas,
     requestStarted,
     routeCoordinates,
-    residentFriendlyLabels: Platform.OS === 'web',
+    residentFriendlyLabels: true,
     windDataUrl: `${apiBaseUrl}/weather/wind-field`,
     rainImpactUrl: `${apiBaseUrl}/flood-risk/calamba/rain-impact`,
     floodHazardUrl: `${apiBaseUrl}/flood-risk/calamba/barangays`,
@@ -1370,17 +1370,22 @@ function buildLeafletHtml(
           fitBounds.extend([area.latitude, area.longitude]);
         });
 
-        if (Array.isArray(data.routeCoordinates) && data.routeCoordinates.length > 1) {
-          var routeLine = L.polyline(
-            data.routeCoordinates
+        var routePoints = Array.isArray(data.routeCoordinates)
+          ? data.routeCoordinates
               .map(function(point) { return [Number(point.latitude), Number(point.longitude)]; })
-              .filter(function(point) { return Number.isFinite(point[0]) && Number.isFinite(point[1]) && inCalamba(point[0], point[1]); }),
+              .filter(function(point) { return Number.isFinite(point[0]) && Number.isFinite(point[1]) && inCalamba(point[0], point[1]); })
+          : [];
+
+        if (routePoints.length > 1) {
+          var routeLine = L.polyline(
+            routePoints,
             {
               color: '#16a34a',
               weight: 5,
               opacity: 0.9,
             }
           ).addTo(routeLayer);
+          setLayerVisible(routeLayer, Boolean(visibility.route));
 
           var routeBounds = routeLine.getBounds();
           if (routeBounds && routeBounds.isValid()) {
@@ -1922,7 +1927,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       showAreas: true,
       requestStarted,
       routeCoordinates,
-      ...(Platform.OS === 'web' ? { routeVisible: requestStarted } : {}),
+      routeVisible: requestStarted,
       ...(Platform.OS === 'web' && routeCoordinates.length > 1 ? { renderRequestedAt: Date.now() } : {}),
     },
   }) : null, [mapEvacuationAreas, requestStarted, routeCoordinates, selectedArea, selectedAreaId, userLocation]);
@@ -2244,9 +2249,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                 <View style={[st.uploadButtonContainer, isSmall && st.fullWidthButton]}>
                   <TouchableOpacity style={st.uploadBtn} activeOpacity={0.88} onPress={handleUploadProof}>
                     <MaterialCommunityIcons name="camera" size={17} color="#fff" />
-                    <Text style={st.uploadBtnText}>{Platform.OS === 'web' ? 'Add Photo' : 'Send Proof'}</Text>
+                    <Text style={st.uploadBtnText}>Add Photo</Text>
                   </TouchableOpacity>
-                  {Platform.OS === 'web' ? <Text style={st.photoReminder}>Add a photo of the situation before sending your request.</Text> : null}
+                  <Text style={st.photoReminder}>Add a photo of the situation before sending your request.</Text>
                 </View>
               ) : null}
               <View style={[
@@ -2310,7 +2315,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               <Text style={st.areaCountText}>{Platform.OS === 'web'
                 ? 'The official flood warning confirms your situation. You do not need to add a photo.'
                 : 'The official water-level alert serves as verification. No image upload is required.'}</Text>
-            ) : Platform.OS !== 'web' ? <Text style={st.areaCountText}>Image proof is required before submitting.</Text> : null}
+            ) : null}
           </KeyboardAvoidingView>
         ) : null}
 
@@ -2367,15 +2372,15 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                     <Text style={st.areaAddr}>{selectedArea.locationText}</Text>
                     <Text style={st.areaMetaLabel}>Capacity:</Text>
                     <Text style={st.areaAddr}>{selectedArea.capacity}</Text>
-                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'People currently there:' : 'Evacuees:'}</Text>
+                    <Text style={st.areaMetaLabel}>People currently there:</Text>
                     <Text style={st.areaAddr}>{selectedArea.evacuees}</Text>
                     <Text style={st.areaMetaLabel}>Status:</Text>
                     <Text style={[st.areaStatus, isAreaFull(selectedArea) ? st.areaStatusFull : st.areaStatusAvailable]}>
                       {isAreaFull(selectedArea) ? 'Full' : 'Available'}
                     </Text>
-                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Travel distance to center:' : 'Route Distance:'}</Text>
+                    <Text style={st.areaMetaLabel}>Travel distance to center:</Text>
                     <Text style={st.areaAddr}>{routeDistanceKm ? `${routeDistanceKm.toFixed(2)} km` : 'Calculating...'}</Text>
-                    <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Estimated travel time to center:' : 'ETA:'}</Text>
+                    <Text style={st.areaMetaLabel}>Estimated travel time to center:</Text>
                     <Text style={st.areaAddr}>{routeEtaText || 'Calculating...'}</Text>
                     <Text style={st.areaMetaLabel}>{Platform.OS === 'web' ? 'Road route:' : 'Route Type:'}</Text>
                     <Text style={st.areaAddr}>{routeSource === 'osrm'
@@ -2538,7 +2543,7 @@ const st = StyleSheet.create({
   },
   areaCardSelected: { borderColor: '#86efac', backgroundColor: '#f0fdf4' },
   areaName: { color: '#181818', fontSize: 14, fontWeight: '700' },
-  areaMetaLabel: { color: editorial.muted, fontSize: 11, marginTop: 5, fontWeight: '700' },
+  areaMetaLabel: { color: editorial.muted, fontSize: 11, marginTop: 5, fontWeight: '700', flexShrink: 1 },
   areaAddr: { color: '#585858', fontSize: 12, marginTop: 2 },
   areaStatus: { alignSelf: 'flex-start', borderRadius: 999, fontSize: 11, fontWeight: '800', marginTop: 3, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 3 },
   areaStatusAvailable: { backgroundColor: '#dcfce7', color: '#166534' },

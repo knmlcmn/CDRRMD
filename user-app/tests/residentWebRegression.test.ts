@@ -38,8 +38,8 @@ test('resident route updates automatically reveal and clear the route layer', as
   assert.match(runtime, /typeof nextData\.routeVisible === 'boolean'/);
   assert.match(runtime, /setLayerVisible\(routeLayer, visibility\.route\)/);
   assert.match(runtime, /refreshLayerControlItem\('route'\)/);
-  assert.match(runtime, /data\.routeCoordinates[\s\S]*\.addTo\(routeLayer\)/);
-  assert.match(update, /Platform\.OS === 'web' \? \{ routeVisible: requestStarted \} : \{\}/);
+  assert.match(runtime, /routePoints[\s\S]*\.addTo\(routeLayer\)/);
+  assert.match(update, /routeVisible: requestStarted/);
   assert.match(screen, /setRequestStarted\(false\)[\s\S]*setRouteCoordinates\(\[\]\)/);
 });
 
