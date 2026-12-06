@@ -21,7 +21,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { api, assignAuthBarangayFromLocation, setApiAuthorizationToken } from '../services/api';
 import { fetchBestRoadRoute, fetchRoadRoute } from '../services/routingService';
 import { rankEligibleEvacuationCenters } from '../services/evacuationSelection';
-import { loadRescueValidationConcurrently } from '../services/residentRescuePerformance';
+import { canReuseRescuePreviewLocation } from '../services/residentRescuePerformance';
 import { loadSession } from '../services/session';
 import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
@@ -1462,13 +1462,14 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const [routeSource, setRouteSource] = useState<'osrm' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [routingRecommendation, setRoutingRecommendation] = useState(false);
-  const [preliminaryAreaName, setPreliminaryAreaName] = useState('');
+  const [preliminaryArea, setPreliminaryArea] = useState<EvacuationArea | null>(null);
   const [rescueNotes, setRescueNotes] = useState('');
   const [peopleCount, setPeopleCount] = useState(1);
   const [floodAlertNotificationId, setFloodAlertNotificationId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [evacuationAreas, setEvacuationAreas] = useState<EvacuationArea[]>([]);
   const [rescueBarangay, setRescueBarangay] = useState('');
+  const [profileBarangay, setProfileBarangay] = useState('');
   const [mapEvacuationAreas, setMapEvacuationAreas] = useState<EvacuationArea[]>([]);
   const [recentRescueRecords, setRecentRescueRecords] = useState<RescueRecord[]>([]);
   const layerVisibilityRef = useRef<UserMapLayerVisibility>({
@@ -1608,7 +1609,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     setRouteDistanceKm(null);
     setRouteEtaText(null);
     setRouteSource(null);
-    setPreliminaryAreaName('');
+    setPreliminaryArea(null);
     layerVisibilityRef.current = {
       ...layerVisibilityRef.current,
       evacuationAreas: true,
@@ -1622,21 +1623,24 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       endPerformanceStage(feedbackMarker);
     }
     const sessionPromise = loadSession();
-    const locationPromise = Platform.OS === 'web' ? requireEmergencyRoutingLocation(userLocation) : null;
-    const session = await sessionPromise;
-    const preliminaryBarangay = String(session?.user?.barangayName || '').trim();
+    const areasMarker = beginPerformanceStage('center-api-authoritative');
+    const areasPromise = loadEvacuationAreas(false, '', controller.signal, true);
+    const locationPromise = canReuseRescuePreviewLocation(userLocation)
+      ? Promise.resolve({ ok: true as const, location: userLocation })
+      : requireEmergencyRoutingLocation();
+
     const preliminaryMarker = beginPerformanceStage('preliminary-center-selection');
-    const preliminary = rankEligibleEvacuationCenters(userLocation, evacuationAreas, preliminaryBarangay, routingPartySize, 3);
-    setPreliminaryAreaName(preliminary[0]?.area.name || '');
+    const preliminary = rankEligibleEvacuationCenters(userLocation, evacuationAreas, profileBarangay, routingPartySize, 3);
+    setPreliminaryArea(preliminary[0]?.area ?? null);
     endPerformanceStage(preliminaryMarker, { candidateCount: preliminary.length });
 
     const gpsMarker = beginPerformanceStage('authoritative-gps');
-    const locationResult = locationPromise
-      ? await locationPromise
-      : await requireEmergencyRoutingLocation();
+    const locationResult = await locationPromise;
     endPerformanceStage(gpsMarker, { success: locationResult.ok });
     if (!isCurrent()) return;
     if (!locationResult.ok) {
+      controller.abort();
+      setPreliminaryArea(null);
       setRoutingRecommendation(false);
       showNotice('Location unavailable', locationResult.message);
       return;
@@ -1649,32 +1653,21 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         authoritativeLocation.longitude,
       ).then((response) => String(response.data?.barangayName || '').trim()).catch(() => '');
     const barangayMarker = beginPerformanceStage('barangay-jurisdiction');
-    let reportBarangay: string;
-    let latestAreas: EvacuationArea[];
-    if (Platform.OS === 'web') {
-      const apiMarker = beginPerformanceStage('center-api-authoritative');
-      [reportBarangay, latestAreas] = await loadRescueValidationConcurrently(
-        loadBarangay,
-        () => loadEvacuationAreas(false, '', controller.signal, true),
-      );
-      endPerformanceStage(barangayMarker, { success: Boolean(reportBarangay) });
-      endPerformanceStage(apiMarker, { success: latestAreas.length > 0, candidateCount: latestAreas.length });
-    } else {
-      reportBarangay = await loadBarangay();
-      endPerformanceStage(barangayMarker, { success: Boolean(reportBarangay) });
-      const apiMarker = beginPerformanceStage('center-api-authoritative');
-      latestAreas = await loadEvacuationAreas(true, reportBarangay, controller.signal, true);
-      endPerformanceStage(apiMarker, { success: latestAreas.length > 0, candidateCount: latestAreas.length });
-    }
+    const [resolvedBarangay, latestAreas] = await Promise.all([loadBarangay(), areasPromise]);
+    let reportBarangay = resolvedBarangay;
+    endPerformanceStage(barangayMarker, { success: Boolean(reportBarangay) });
+    endPerformanceStage(areasMarker, { success: latestAreas.length > 0, candidateCount: latestAreas.length });
     if (!isCurrent()) return;
     if (!reportBarangay) {
       // Test mode can use its configured session barangay; production must use
       // the exact barangay that contains the submitted location.
       if (testModeEnabled) {
+        const session = await sessionPromise;
         reportBarangay = String(session?.user?.barangayName || '').trim();
       }
     }
     if (!reportBarangay) {
+      setPreliminaryArea(null);
       showNotice(
         Platform.OS === 'web' ? 'Location could not be confirmed' : 'Barangay unavailable',
         Platform.OS === 'web' ? 'We could not identify your barangay from your current location. Check location access and try again.' : 'Your barangay could not be determined. Please refresh your location and try again.',
@@ -1685,7 +1678,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     setRescueBarangay(reportBarangay);
     if (!isCurrent()) return;
     if (!latestAreas.some((area) => isInBarangay(area, reportBarangay) && hasCapacityFor(area, routingPartySize))) {
-      setPreliminaryAreaName('');
+      setPreliminaryArea(null);
       showNotice(
         Platform.OS === 'web' ? 'No available evacuation center nearby' : 'No eligible local evacuation center',
         Platform.OS === 'web' ? `The evacuation centers in Barangay ${reportBarangay} do not have enough space right now. Your request form will stay open. Please contact CDRRMD for help.` : `No available evacuation center in Barangay ${reportBarangay} currently has enough capacity. Your rescue form remains open; contact CDRRMD so authorized personnel can resolve the destination.`,
@@ -1700,7 +1693,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       routingPartySize,
       3,
     );
-    setPreliminaryAreaName(authoritativeShortlist[0]?.area.name || '');
+    setPreliminaryArea(authoritativeShortlist[0]?.area ?? null);
 
     const routeMarker = beginPerformanceStage('route-calculation');
     try {
@@ -1708,6 +1701,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       endPerformanceStage(routeMarker, { success: Boolean(plan) });
       if (!isCurrent()) return;
       if (!plan) {
+        setPreliminaryArea(null);
         showNotice(
           Platform.OS === 'web' ? 'No road route available' : 'No reachable evacuation area',
           Platform.OS === 'web' ? 'We could not find a usable road route to an available evacuation center. Please try again shortly.' : `No available evacuation center could be reached through the current road network. Please try again shortly.`,
@@ -1715,10 +1709,11 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         return;
       }
       applyRoadPlan(plan);
-      setPreliminaryAreaName('');
+      setPreliminaryArea(null);
     } catch {
       endPerformanceStage(routeMarker, { success: false });
       if (!isCurrent()) return;
+      setPreliminaryArea(null);
       showNotice(
         Platform.OS === 'web' ? 'Route could not be checked' : 'Road routing unavailable',
         Platform.OS === 'web' ? 'We could not check the road route to an evacuation center. Check your connection and try again.' : 'Unable to verify a safe road route to an evacuation center. Please check your connection and try again.',
@@ -1726,7 +1721,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     } finally {
       if (isCurrent()) setRoutingRecommendation(false);
     }
-  }, [evacuationAreas, loadEvacuationAreas, peopleCount, showNotice, testModeEnabled, userLocation]);
+  }, [evacuationAreas, loadEvacuationAreas, peopleCount, profileBarangay, showNotice, testModeEnabled, userLocation]);
 
   useEffect(() => () => {
     recommendationAbortRef.current?.abort();
@@ -1780,11 +1775,15 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   useEffect(() => {
     async function bootstrap() {
       setLoading(true);
-      const [, locationResult] = await Promise.allSettled([
+      const [, locationResult, , sessionResult] = await Promise.allSettled([
         loadEvacuationAreas(true),
         requireLiveLocation(false),
         loadRecentRescueRecords(),
+        loadSession(),
       ]);
+      if (sessionResult.status === 'fulfilled') {
+        setProfileBarangay(String(sessionResult.value?.user?.barangayName || '').trim());
+      }
       if (locationResult.status === 'fulfilled' && locationResult.value.ok) {
         setUserLocation(locationResult.value.location);
       } else {
@@ -2200,7 +2199,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         </Modal> : null}
 
         <View style={st.mapContainer}>
-          {isScreenFocused && !isMapFullscreen && mapVisualReady && mapHtml
+          {!isMapFullscreen && mapVisualReady && mapHtml
             ? <PlatformMap style={st.map} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
             : <View style={[st.map, st.mapPlaceholder]}>
                 <ActivityIndicator size="small" color="#0d3558" />
@@ -2370,13 +2369,25 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                       : Platform.OS === 'web' ? 'Checking the road route...' : 'Verifying road access...'}</Text>
                   </View>
                 </View>
+              ) : preliminaryArea ? (
+                <View style={st.areaCard}>
+                  <MaterialCommunityIcons name="home-search" size={20} color="#0d3558" style={{ marginTop: 2 }} />
+                  <View style={{ marginLeft: 8, flex: 1 }}>
+                    <Text style={st.areaName}>{preliminaryArea.name}</Text>
+                    <Text style={st.areaAddr}>Preliminary center — verifying live capacity and road access</Text>
+                    <Text style={st.areaMetaLabel}>Barangay:</Text>
+                    <Text style={st.areaAddr}>{preliminaryArea.barangay}</Text>
+                    <Text style={st.areaMetaLabel}>Place Type:</Text>
+                    <Text style={st.areaAddr}>{preliminaryArea.placeType}</Text>
+                    <Text style={st.areaMetaLabel}>Latest known occupancy:</Text>
+                    <Text style={st.areaAddr}>{preliminaryArea.evacuees} of {preliminaryArea.capacity}</Text>
+                  </View>
+                </View>
               ) : (
                 <View style={st.areaHintCard}>
                   <Text style={st.areaHintText}>
                     {routingRecommendation
-                      ? preliminaryAreaName
-                        ? Platform.OS === 'web' ? `Checking space and the road route to ${preliminaryAreaName}...` : `Preliminary local candidate: ${preliminaryAreaName}. Validating live capacity and a reachable driving route...`
-                        : Platform.OS === 'web' ? 'Checking your location, available space, and road routes...' : 'Validating GPS, barangay jurisdiction, live capacity, and reachable driving routes...'
+                      ? Platform.OS === 'web' ? 'Checking your location, available space, and road routes...' : 'Validating GPS, barangay jurisdiction, live capacity, and reachable driving routes...'
                       : 'No road-reachable evacuation center is currently available.'}
                   </Text>
                 </View>
@@ -2436,7 +2447,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
             recommendationAbortRef.current?.abort();
             recommendationGenerationRef.current += 1;
             setRoutingRecommendation(false);
-            setPreliminaryAreaName('');
+            setPreliminaryArea(null);
             setRequestStarted(false);
             layerVisibilityRef.current = { ...layerVisibilityRef.current, route: false };
             setSelectedAreaId(null);

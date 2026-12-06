@@ -13,7 +13,7 @@ export const RESIDENT_RESCUE_PERFORMANCE_TARGETS_MS = {
   routeMapPaint: 50,
 } as const;
 
-export function canReuseWebRescueLocation(
+export function canReuseRescuePreviewLocation(
   fix: WebLocationFix | null | undefined,
   nowMs = Date.now(),
 ) {
@@ -35,6 +35,9 @@ export function canReuseWebRescueLocation(
     && capturedAt <= nowMs
     && nowMs - capturedAt <= WEB_RESCUE_FIX_MAX_AGE_MS;
 }
+
+// Kept for callers and tests that use the original web-specific name.
+export const canReuseWebRescueLocation = canReuseRescuePreviewLocation;
 
 export function loadRescueValidationConcurrently<TBarangay, TAreas>(
   loadBarangay: () => Promise<TBarangay>,

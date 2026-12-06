@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  canReuseRescuePreviewLocation,
   canReuseWebRescueLocation,
   loadRescueValidationConcurrently,
   RESIDENT_RESCUE_PERFORMANCE_TARGETS_MS,
@@ -28,6 +29,22 @@ test('Resident Web reuses only a recent accurate emergency location', () => {
     longitude: 121.1,
     accuracyMeters: 10,
     capturedAt: now - WEB_RESCUE_FIX_MAX_AGE_MS - 1,
+  }, now), false);
+});
+
+test('Android preview uses the same strict recency and accuracy boundary', () => {
+  const now = 200_000;
+  assert.equal(canReuseRescuePreviewLocation({
+    latitude: 14.2,
+    longitude: 121.1,
+    accuracyMeters: 35,
+    capturedAt: now - 5_000,
+  }, now), true);
+  assert.equal(canReuseRescuePreviewLocation({
+    latitude: 14.2,
+    longitude: 121.1,
+    accuracyMeters: 101,
+    capturedAt: now,
   }, now), false);
 });
 

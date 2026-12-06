@@ -14,10 +14,11 @@ test('hourly weather uses a memoized virtualized list instead of eagerly mapping
   assert.doesNotMatch(weatherSource, /hourlyRows\.map\(/);
 });
 
-test('Request Rescue mounts the map WebView only while its screen is focused', () => {
+test('Request Rescue preserves its embedded map WebView across tab transitions', () => {
   assert.match(rescueSource, /const isScreenFocused = useIsFocused\(\)/);
-  assert.match(rescueSource, /isScreenFocused && !isMapFullscreen && mapVisualReady\s*\? <PlatformMap/);
-  assert.match(rescueSource, /isScreenFocused && mapVisualReady && isMapFullscreen \? <Modal/);
+  assert.match(rescueSource, /!isMapFullscreen && mapVisualReady && mapHtml\s*\? <PlatformMap/);
+  assert.doesNotMatch(rescueSource, /isScreenFocused && !isMapFullscreen && mapVisualReady/);
+  assert.match(rescueSource, /isScreenFocused && mapVisualReady && mapHtml && isMapFullscreen \? <Modal/);
   assert.match(rescueSource, /preserveState updateMessage=\{mapUpdateMessage\}/);
 });
 
@@ -47,6 +48,12 @@ test('rescue submission revalidates location, barangay, capacity, and road route
   assert.match(rescueSource, /handleSubmitRescue[\s\S]*assignAuthBarangayFromLocation/);
   assert.match(rescueSource, /loadEvacuationAreas\(true, authoritativeBarangay, undefined, true\)/);
   assert.match(rescueSource, /verifiedRoute = await fetchRoadRoute/);
+});
+
+test('route preview overlaps independent work and only reuses a strict valid fix', () => {
+  assert.match(rescueSource, /const sessionPromise = loadSession\(\);[\s\S]*const areasPromise = loadEvacuationAreas\(false, '', controller\.signal, true\);[\s\S]*const locationPromise = canReuseRescuePreviewLocation\(userLocation\)/);
+  assert.match(rescueSource, /Promise\.all\(\[loadBarangay\(\), areasPromise\]\)/);
+  assert.match(rescueSource, /Preliminary center — verifying live capacity and road access/);
 });
 
 test('notification rescue routing uses the reset one-person party size immediately', () => {
