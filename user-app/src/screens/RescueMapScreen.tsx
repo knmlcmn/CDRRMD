@@ -23,7 +23,7 @@ import { fetchBestRoadRoute, fetchRoadRoute } from '../services/routingService';
 import { rankEligibleEvacuationCenters } from '../services/evacuationSelection';
 import { canReuseRescuePreviewLocation } from '../services/residentRescuePerformance';
 import { loadSession } from '../services/session';
-import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout } from '../utils/responsive';
+import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout, WEB_DESKTOP_MAP_WIDTH } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
 import { buildHardwareFloodRuntimeScript } from '../utils/waterLevelHazard';
 import { buildPopulationDensityMapRuntimeScript } from '../utils/populationDensityMapRuntime';
@@ -1333,6 +1333,12 @@ function buildLeafletHtml(
 
       function renderRescueData(nextData) {
         data = Object.assign({}, data, nextData || {});
+        if (nextData && typeof nextData.routeVisible === 'boolean' && visibility.route !== nextData.routeVisible) {
+          visibility.route = nextData.routeVisible;
+          setLayerVisible(routeLayer, visibility.route);
+          refreshLayerControlItem('route');
+          renderLegendControl();
+        }
         areaLayer.clearLayers();
         routeLayer.clearLayers();
         selectedAreaMarker = null;
@@ -1450,7 +1456,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const navigation = useNavigation<any>();
   const isScreenFocused = useIsFocused();
   const [mapVisualReady, setMapVisualReady] = useState(false);
-  const { isSmall, horizontalPadding, uiScale } = useResponsiveLayout(MAX_MAP_CONTENT_WIDTH);
+  const { isSmall, horizontalPadding, uiScale, height: viewportHeight, isWebDesktop } = useResponsiveLayout(MAX_MAP_CONTENT_WIDTH);
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
   const [requestStarted, setRequestStarted] = useState(false);
   const [selectedAreaId, setSelectedAreaId] = useState<EvacuationArea['id'] | null>(null);
@@ -1916,6 +1922,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       showAreas: true,
       requestStarted,
       routeCoordinates,
+      ...(Platform.OS === 'web' ? { routeVisible: requestStarted } : {}),
       ...(Platform.OS === 'web' && routeCoordinates.length > 1 ? { renderRequestedAt: Date.now() } : {}),
     },
   }) : null, [mapEvacuationAreas, requestStarted, routeCoordinates, selectedArea, selectedAreaId, userLocation]);
@@ -2181,7 +2188,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       {noticeModal}
       <DashboardHeader />
 
-      <ScrollView contentContainerStyle={[st.scrollContent, { paddingHorizontal: horizontalPadding }]}>
+      <ScrollView contentContainerStyle={[st.scrollContent, {
+        paddingHorizontal: horizontalPadding,
+        maxWidth: isWebDesktop ? WEB_DESKTOP_MAP_WIDTH : MAX_MAP_CONTENT_WIDTH,
+      }]}>
         <Text style={st.pageTitle}>Request Rescue</Text>
         {/* Fullscreen map modal */}
         {isScreenFocused && mapVisualReady && mapHtml && isMapFullscreen ? <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => setIsMapFullscreen(false)}>
@@ -2198,7 +2208,11 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           </View>
         </Modal> : null}
 
-        <View style={st.mapContainer}>
+        <View style={[st.mapContainer, isWebDesktop && {
+          height: Math.min(620, Math.max(440, viewportHeight - 270)),
+          maxHeight: 620,
+          aspectRatio: undefined,
+        }]}>
           {!isMapFullscreen && mapVisualReady && mapHtml
             ? <PlatformMap style={st.map} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
             : <View style={[st.map, st.mapPlaceholder]}>
@@ -2475,7 +2489,7 @@ const st = StyleSheet.create({
   loadingWrap: { flex: 1, backgroundColor: editorial.background, alignItems: 'center', justifyContent: 'center' },
   loadingText: { color: '#475569', marginTop: 10, fontSize: 13, fontWeight: '600' },
 
-  scrollContent: { flexGrow: 1, width: '100%', maxWidth: 920, alignSelf: 'center', paddingTop: 16, paddingBottom: 110, backgroundColor: editorial.background },
+  scrollContent: { flexGrow: 1, width: '100%', maxWidth: 920, boxSizing: 'border-box', alignSelf: 'center', paddingTop: 16, paddingBottom: 110, backgroundColor: editorial.background },
   pageTitle: { color: editorial.ink, fontSize: 26, lineHeight: 31, fontWeight: '800', marginBottom: 6 },
 
   mapContainer: {
