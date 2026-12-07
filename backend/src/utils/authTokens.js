@@ -41,7 +41,13 @@ function issueTokens(user) {
   };
 
   const token = jwt.sign(payload, ACCESS_SECRET, { expiresIn: ACCESS_EXPIRES_IN });
-  const refreshToken = jwt.sign(payload, REFRESH_SECRET, { expiresIn: REFRESH_EXPIRES_IN });
+  // A jti keeps rotations distinct even when two tokens are issued for the
+  // same user within the same second.
+  const refreshToken = jwt.sign(
+    { ...payload, jti: crypto.randomUUID() },
+    REFRESH_SECRET,
+    { expiresIn: REFRESH_EXPIRES_IN },
+  );
 
   return { token, refreshToken };
 }

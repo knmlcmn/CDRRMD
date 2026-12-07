@@ -55,6 +55,28 @@ async function findValidToken(client, userId, tokenHash) {
   return result.rows[0] || null;
 }
 
+async function consumeValidToken(client, userId, tokenHash) {
+  const result = await client.query(
+    `UPDATE user_refresh_tokens
+     SET revoked_at = NOW()
+     WHERE id = (
+       SELECT id
+       FROM user_refresh_tokens
+       WHERE user_id = $1
+         AND token_hash = $2
+         AND revoked_at IS NULL
+         AND expires_at > NOW()
+       ORDER BY id DESC
+       LIMIT 1
+       FOR UPDATE
+     )
+       AND revoked_at IS NULL
+     RETURNING id`,
+    [userId, tokenHash],
+  );
+  return result.rows[0] || null;
+}
+
 async function revokeById(client, id) {
   await client.query('UPDATE user_refresh_tokens SET revoked_at = NOW() WHERE id = $1', [id]);
 }
@@ -64,5 +86,6 @@ module.exports = {
   revokeActiveByUser,
   insertRefreshToken,
   findValidToken,
+  consumeValidToken,
   revokeById,
 };

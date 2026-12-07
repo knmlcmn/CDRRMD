@@ -439,6 +439,41 @@ const MIGRATIONS = [
         ON barangay_population_records (updated_at DESC);
     `,
   },
+  {
+    version: 12,
+    name: 'enforce_phase1_concurrency_idempotency',
+    sql: `
+      ALTER TABLE incident_reports
+        ADD COLUMN IF NOT EXISTS submission_idempotency_key VARCHAR(128);
+
+      CREATE UNIQUE INDEX IF NOT EXISTS incident_reports_active_rescue_submission_unique_idx
+        ON incident_reports (reported_by, submission_idempotency_key)
+        WHERE report_type = 'rescue'
+          AND submission_idempotency_key IS NOT NULL
+          AND status IN ('pending', 'accepted', 'in_progress');
+
+      ALTER TABLE user_notifications
+        ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(200),
+        ADD COLUMN IF NOT EXISTS push_claim_token VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS push_claimed_at TIMESTAMPTZ;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS user_notifications_idempotency_key_unique_idx
+        ON user_notifications (idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+
+      CREATE INDEX IF NOT EXISTS user_notifications_push_claim_idx
+        ON user_notifications (push_claimed_at, created_at)
+        WHERE category = 'flood_sensor' AND push_sent_at IS NULL;
+    `,
+  },
+  {
+    version: 13,
+    name: 'bind_idempotency_keys_to_rescue_payloads',
+    sql: `
+      ALTER TABLE incident_reports
+        ADD COLUMN IF NOT EXISTS submission_payload_hash VARCHAR(64);
+    `,
+  },
 ];
 
 const DEFAULT_ADVISORY_LOCK_TIMEOUT_MS = 5_000;

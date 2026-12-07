@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const pool = require('../config/db');
 const { liveLocationSql } = require('../services/rescuerPresenceService');
 const userModel = require('../models/userModel');
@@ -80,12 +81,50 @@ async function createStatusLog(client, reportId, oldStatus, newStatus, changedBy
   );
 }
 
-async function createNotification(client, userId, reportId, title, body) {
+async function createNotification(client, userId, reportId, title, body, idempotencyKey) {
   await client.query(
-    `INSERT INTO user_notifications (user_id, report_id, title, body)
-     VALUES ($1, $2, $3, $4)`,
-    [userId, reportId, title, body],
+    `INSERT INTO user_notifications (user_id, report_id, title, body, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+    [userId, reportId, title, body, idempotencyKey || null],
   );
+}
+
+function hashIdempotencyValue(value) {
+  return crypto.createHash('sha256').update(String(value)).digest('hex');
+}
+
+function buildRescueSubmissionIdempotency(req, values) {
+  const stableRequest = JSON.stringify({
+    latitude: Number(values.latitude).toFixed(5),
+    longitude: Number(values.longitude).toFixed(5),
+    location: String(values.location || '').trim().toLowerCase(),
+    locationCapturedAt: String(values.locationCapturedAt || '').trim(),
+    incidentType: String(values.incidentType || '').trim().toLowerCase(),
+    estimatedPeople: Number(values.estimatedPeople),
+    proof: values.floodAlertNotificationId || hashIdempotencyValue(values.imageBase64 || ''),
+  });
+  const payloadHash = hashIdempotencyValue(stableRequest);
+  const explicitValue = String(
+    req.get?.('Idempotency-Key') || req.body?.idempotencyKey || '',
+  ).trim();
+  if (explicitValue) {
+    return {
+      key: `explicit:${hashIdempotencyValue(explicitValue)}`,
+      payloadHash,
+      explicit: true,
+    };
+  }
+  return { key: `request:${payloadHash}`, payloadHash, explicit: false };
+}
+
+function publicReportRow(row) {
+  const {
+    submission_idempotency_key: ignoredKey,
+    submission_payload_hash: ignoredPayloadHash,
+    ...publicRow
+  } = row;
+  return publicRow;
 }
 
 async function completeBackupResponse(client, reportId, confirmedBy) {
@@ -318,40 +357,78 @@ async function createReport(req, res) {
   const submittedContact = String(contactNumber || '').trim();
   const finalContact = submittedContact || String(user.contact_number || '').trim() || 'N/A';
 
-  const duplicateWindowMinutes = Number(process.env.REPORT_DUPLICATE_WINDOW_MINUTES || 10);
-  const duplicateCheck = await pool.query(
-    `SELECT id, report_code
-     FROM incident_reports
-     WHERE reported_by = $1
-       AND report_type = $2
-       AND status IN ('pending', 'accepted', 'in_progress')
-       AND created_at >= NOW() - ($3::text || ' minutes')::interval
-       AND (
-         location = $4
-         OR (
-           latitude IS NOT NULL
-           AND longitude IS NOT NULL
-           AND ABS(latitude - $5) < 0.0008
-           AND ABS(longitude - $6) < 0.0008
-         )
-       )
-     ORDER BY created_at DESC
-     LIMIT 1`,
-    [userId, normalizedType, duplicateWindowMinutes, locationText, lat, lon],
-  );
-
-  if (duplicateCheck.rows.length > 0) {
-    return res.status(409).json({
-      message: 'Duplicate report detected. Please wait before submitting the same incident again.',
-      duplicateReportCode: duplicateCheck.rows[0].report_code || null,
-    });
-  }
-
   const normalizedStatus = 'pending';
+  const submissionIdempotency = normalizedType === 'rescue'
+    ? buildRescueSubmissionIdempotency(req, {
+        latitude: lat,
+        longitude: lon,
+        location: locationText,
+        locationCapturedAt,
+        incidentType: normalizedIncidentType,
+        estimatedPeople: rescuePartySize,
+        floodAlertNotificationId: verifiedFloodAlertProof?.id || null,
+        imageBase64: safeImageBase64,
+      })
+    : { key: null, payloadHash: null, explicit: false };
+  const duplicateWindowMinutes = Number(process.env.REPORT_DUPLICATE_WINDOW_MINUTES || 10);
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
+
+    if (normalizedType === 'rescue') {
+      // Serialize duplicate checks per resident. The unique index remains the
+      // final database-enforced guard for writers that bypass this controller.
+      await client.query('SELECT pg_advisory_xact_lock($1, $2)', [userId, 1380270917]);
+    }
+
+    const duplicateCheck = await client.query(
+      `SELECT *
+       FROM incident_reports
+       WHERE reported_by = $1
+         AND report_type = $2
+         AND status IN ('pending', 'accepted', 'in_progress')
+         AND created_at >= NOW() - ($3::text || ' minutes')::interval
+         AND (
+           submission_idempotency_key = $7
+           OR location = $4
+           OR (
+             latitude IS NOT NULL
+             AND longitude IS NOT NULL
+             AND ABS(latitude - $5) < 0.0008
+             AND ABS(longitude - $6) < 0.0008
+           )
+         )
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [userId, normalizedType, duplicateWindowMinutes, locationText, lat, lon, submissionIdempotency.key],
+    );
+    if (duplicateCheck.rows.length > 0) {
+      const duplicate = duplicateCheck.rows[0];
+      await client.query('ROLLBACK');
+      if (submissionIdempotency.explicit
+        && duplicate.submission_idempotency_key === submissionIdempotency.key) {
+        if (duplicate.submission_payload_hash
+          && duplicate.submission_payload_hash !== submissionIdempotency.payloadHash) {
+          return res.status(409).json({
+            message: 'This idempotency key was already used for a different rescue request.',
+            code: 'IDEMPOTENCY_KEY_REUSED',
+          });
+        }
+        return res.status(200).json({
+          ...publicReportRow(duplicate),
+          message: 'Report submitted successfully.',
+          idempotentReplay: true,
+          evacuation_selection_advisory: normalizedType === 'rescue'
+            ? 'Road reachability and capacity were verified. Hazard clearance and incident-specific suitability data are not available and require operational review.'
+            : null,
+        });
+      }
+      return res.status(409).json({
+        message: 'Duplicate report detected. Please wait before submitting the same incident again.',
+        duplicateReportCode: duplicate.report_code || null,
+      });
+    }
 
     let assignedBarangay = serviceAreaBarangay;
     let resolvedAreaId = null;
@@ -414,9 +491,16 @@ async function createReport(req, res) {
         evacuation_area_id,
         evacuation_area_name,
         evacuees_reserved,
-        outside_normal_service_area
+        outside_normal_service_area,
+        submission_idempotency_key,
+        submission_payload_hash
       )
-      VALUES ('', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      VALUES ('', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      ON CONFLICT (reported_by, submission_idempotency_key)
+        WHERE report_type = 'rescue'
+          AND submission_idempotency_key IS NOT NULL
+          AND status IN ('pending', 'accepted', 'in_progress')
+        DO NOTHING
       RETURNING id, created_at`,
       [
         normalizedType,
@@ -436,8 +520,41 @@ async function createReport(req, res) {
         resolvedAreaName,
         normalizedType === 'rescue' ? rescuePartySize : 0,
         jurisdiction.outsideNormalServiceArea,
+        submissionIdempotency.key,
+        submissionIdempotency.payloadHash,
       ],
     );
+
+    if (inserted.rows.length === 0) {
+      const duplicate = await client.query(
+        `SELECT * FROM incident_reports
+         WHERE reported_by = $1 AND submission_idempotency_key = $2
+           AND report_type = 'rescue'
+           AND status IN ('pending', 'accepted', 'in_progress')
+         LIMIT 1`,
+        [userId, submissionIdempotency.key],
+      );
+      await client.query('ROLLBACK');
+      if (submissionIdempotency.explicit && duplicate.rows[0]) {
+        if (duplicate.rows[0].submission_payload_hash
+          && duplicate.rows[0].submission_payload_hash !== submissionIdempotency.payloadHash) {
+          return res.status(409).json({
+            message: 'This idempotency key was already used for a different rescue request.',
+            code: 'IDEMPOTENCY_KEY_REUSED',
+          });
+        }
+        return res.status(200).json({
+          ...publicReportRow(duplicate.rows[0]),
+          message: 'Report submitted successfully.',
+          idempotentReplay: true,
+          evacuation_selection_advisory: 'Road reachability and capacity were verified. Hazard clearance and incident-specific suitability data are not available and require operational review.',
+        });
+      }
+      return res.status(409).json({
+        message: 'Duplicate report detected. Please wait before submitting the same incident again.',
+        duplicateReportCode: duplicate.rows[0]?.report_code || null,
+      });
+    }
 
     const created = inserted.rows[0];
     const reportCode = buildReportCode(created.id, created.created_at);
@@ -486,6 +603,7 @@ async function createReport(req, res) {
         report.id,
         'Report submitted',
         `Your ${normalizedType} report (${report.report_code}) is now pending review.`,
+        `report:${report.id}:submitted`,
       );
     } catch (notificationError) {
       // Keep report creation successful even if notification insert fails.
@@ -912,12 +1030,18 @@ async function updateReportStatus(req, res) {
              resolved_at = NOW(),
              updated_at = NOW(),
              updated_by = $4
-           WHERE id = $5
+           WHERE id = $5 AND status = $6
            RETURNING *`,
-          [destinationArea.id, destinationArea.name, rescueNotes, req.user.userId, reportId],
+          [destinationArea.id, destinationArea.name, rescueNotes, req.user.userId, reportId, oldStatus],
         );
 
         const updated = updateResult.rows[0];
+        if (!updated) {
+          throw Object.assign(
+            new Error('Report status changed while this request was being processed. Refresh and try again.'),
+            { status: 409, code: 'REPORT_STATUS_CONFLICT' },
+          );
+        }
         const actionNote = `Resident rescued by Barangay ${barangayName || ''}. Routing to ${destinationArea.name}.`;
 
         try {
@@ -946,6 +1070,7 @@ async function updateReportStatus(req, res) {
             reportId,
             `Report ${current.report_code || reportId} updated`,
             `You have been rescued! You are now being routed to ${destinationArea.name}.`,
+            `report:${reportId}:${oldStatus}:resolved`,
           );
         } catch (notificationError) {
           console.error('Failed to create report notification:', notificationError.message);
@@ -973,7 +1098,7 @@ async function updateReportStatus(req, res) {
            decline_explanation = COALESCE($4, decline_explanation),
            updated_at = NOW(),
            updated_by = $5
-         WHERE id = $6
+         WHERE id = $6 AND status = $7
          RETURNING *`,
         [
           effectiveBarangayStatus,
@@ -982,10 +1107,17 @@ async function updateReportStatus(req, res) {
           nextDeclineExplanation,
           req.user.userId,
           reportId,
+          oldStatus,
         ],
       );
 
       const updated = updateResult.rows[0];
+      if (!updated) {
+        throw Object.assign(
+          new Error('Report status changed while this request was being processed. Refresh and try again.'),
+          { status: 409, code: 'REPORT_STATUS_CONFLICT' },
+        );
+      }
       let automaticAssignment = null;
       if (nextStatus === 'accepted') {
         const dispatchResult = await client.query(
@@ -1042,6 +1174,7 @@ async function updateReportStatus(req, res) {
             reportId,
             `Report ${current.report_code || reportId} updated`,
             `Your report was declined by the barangay. Reason: ${declineExplanation}`,
+            `report:${reportId}:${oldStatus}:declined`,
           );
         } catch (notificationError) {
           console.error('Failed to create report notification:', notificationError.message);
@@ -1151,7 +1284,7 @@ async function updateReportStatus(req, res) {
          evacuees_reserved = COALESCE($12, evacuees_reserved),
          updated_at = NOW(),
          updated_by = $8
-       WHERE id = $9
+       WHERE id = $9 AND status = $13
        RETURNING *`,
       [
         nextStatus,
@@ -1166,10 +1299,17 @@ async function updateReportStatus(req, res) {
         effectiveEvacuationAreaId,
         effectiveEvacuationAreaName,
         nextStatus === 'resolved' && current.report_type === 'rescue' ? effectiveEvacueesReserved : null,
+        oldStatus,
       ],
     );
 
     const updated = updateResult.rows[0];
+    if (!updated) {
+      throw Object.assign(
+        new Error('Report status changed while this request was being processed. Refresh and try again.'),
+        { status: 409, code: 'REPORT_STATUS_CONFLICT' },
+      );
+    }
 
     const actionNote =
       nextStatus === 'accepted'
@@ -1213,6 +1353,7 @@ async function updateReportStatus(req, res) {
         reportId,
         `Report ${current.report_code || reportId} updated`,
         userMessage,
+        `report:${reportId}:${oldStatus}:${nextStatus}`,
       );
     } catch (notificationError) {
       // Keep status transition successful even if notification insert fails.
