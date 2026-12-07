@@ -16,6 +16,7 @@ import { loadWaterLevelSensors, WATER_LEVEL_POLL_INTERVAL_MS, type WaterLevelSen
 import { formatIncidentStatus } from '../utils/incidentStatus';
 import { isInCurrentManilaWeek } from '../utils/currentWeek';
 import { isLiveResponder, liveResponderCoordinate } from '../services/liveResponderPresence';
+import { keepCurrentIfEqual } from '../utils/structuralSharing';
 
 type Coordinate = { latitude: number; longitude: number };
 type CityRescuerLocation = RescuerAccount & { kind: 'barangay' | 'cddrmd' };
@@ -134,8 +135,8 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
         api.get('/content/dashboard-summary'),
       ]);
 
-      setAreas(areasResponse.data);
-      setCards(summaryResponse.data.cards);
+      setAreas((current) => keepCurrentIfEqual(current, Array.isArray(areasResponse.data) ? areasResponse.data : []));
+      setCards((current) => keepCurrentIfEqual(current, summaryResponse.data.cards));
     } catch (err: unknown) {
       const apiError = err as { response?: { status?: number; data?: { message?: string } } };
       if (apiError.response?.status === 401) {
@@ -156,7 +157,7 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
     liveLocationsLoadInFlightRef.current = true;
     try {
       const { data } = await api.get('/rescuers/live-locations');
-      setCityRescuers(Array.isArray(data) ? data : []);
+      setCityRescuers((current) => keepCurrentIfEqual(current, Array.isArray(data) ? data : []));
     } catch (err: unknown) {
       setCityRescuers([]);
       const apiError = err as { response?: { status?: number } };
@@ -175,9 +176,8 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
         api.get('/backup-requests'),
       ]);
       const reports = Array.isArray(reportsResponse.data) ? reportsResponse.data : [];
-      setOperationalReports(reports);
-      setBackupRequests(Array.isArray(backupResponse.data) ? backupResponse.data : []);
-      setIncidents(reports.map((report: MonitoringReport) => ({
+      const nextBackupRequests = Array.isArray(backupResponse.data) ? backupResponse.data : [];
+      const nextIncidents = reports.map((report: MonitoringReport) => ({
         caseId: report.report_code || `RPT-${report.id}`,
         type: report.report_type || report.incident_type || 'incident',
         requesterName: [report.first_name, report.last_name].filter(Boolean).join(' ') || 'Unknown',
@@ -187,7 +187,10 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
         status: report.status || 'pending',
         title: report.incident_type || report.report_type || 'Incident Report',
         createdAt: report.created_at,
-      })));
+      }));
+      setOperationalReports((current) => keepCurrentIfEqual(current, reports));
+      setBackupRequests((current) => keepCurrentIfEqual(current, nextBackupRequests));
+      setIncidents((current) => keepCurrentIfEqual(current, nextIncidents));
     } catch (err: unknown) {
       const apiError = err as { response?: { status?: number } };
       if (apiError.response?.status === 401) onAuthError();
@@ -197,7 +200,8 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
   }, [onAuthError]);
 
   async function loadWaterLevels() {
-    setWaterLevelSensors(await loadWaterLevelSensors());
+    const nextSensors = await loadWaterLevelSensors();
+    setWaterLevelSensors((current) => keepCurrentIfEqual(current, nextSensors));
   }
 
   useEffect(() => {
