@@ -261,9 +261,10 @@ async function refresh(payload) {
 
   const tokenHash = hashRefreshToken(refreshToken);
 
-  // Refresh flow validates the old token, revokes it, then issues a new pair.
+  // Consuming the old row is one conditional write. Concurrent reuse can no
+  // longer let two transactions both validate before either revokes it.
   return refreshTokenModel.withTransaction(async (client) => {
-    const tokenRow = await refreshTokenModel.findValidToken(client, userId, tokenHash);
+    const tokenRow = await refreshTokenModel.consumeValidToken(client, userId, tokenHash);
     if (!tokenRow) {
       throw httpError(401, 'Refresh token is no longer valid.', 'AUTH_REFRESH_INVALID');
     }
@@ -273,7 +274,6 @@ async function refresh(payload) {
       throw httpError(404, 'User not found.');
     }
     const nextTokens = issueTokens(user);
-    await refreshTokenModel.revokeById(client, tokenRow.id);
     await persistRefreshToken(client, user.id, nextTokens.refreshToken);
 
     return {

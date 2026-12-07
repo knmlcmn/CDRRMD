@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const pool = require('../config/db');
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -41,40 +42,60 @@ async function postExpoMessages(messages) {
 
 async function performPendingFloodPushDelivery({ userId = null } = {}) {
   let client = await pool.connect();
-  let lockAcquired = false;
+  let transactionOpen = false;
+  const claimToken = crypto.randomUUID();
   try {
-    const lock = await client.query("SELECT pg_try_advisory_lock(hashtext('flood_push_delivery')) AS acquired");
-    lockAcquired = Boolean(lock.rows[0]?.acquired);
-    if (!lockAcquired) return { sent: 0, pending: 0 };
-
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const claimed = await client.query(
+      `WITH candidates AS (
+         SELECT n.id
+         FROM user_notifications n
+         WHERE n.category = 'flood_sensor'
+           AND n.push_sent_at IS NULL
+           AND (n.push_attempted_at IS NULL OR n.push_attempted_at < NOW() - $2::interval)
+           AND (n.push_claimed_at IS NULL OR n.push_claimed_at < NOW() - $2::interval)
+           AND n.created_at >= NOW() - INTERVAL '24 hours'
+           AND ($1::integer IS NULL OR n.user_id = $1)
+           AND EXISTS (
+             SELECT 1 FROM user_device_push_tokens t
+             WHERE t.user_id = n.user_id AND t.is_active = TRUE
+           )
+         ORDER BY n.created_at
+         FOR UPDATE SKIP LOCKED
+         LIMIT 100
+       )
+       UPDATE user_notifications n
+       SET push_attempted_at = NOW(),
+           push_claimed_at = NOW(),
+           push_claim_token = $3
+       FROM candidates
+       WHERE n.id = candidates.id
+       RETURNING n.id`,
+      [userId, PUSH_RETRY_INTERVAL, claimToken],
+    );
+    if (!claimed.rows.length) {
+      await client.query('COMMIT');
+      transactionOpen = false;
+      return { sent: 0, pending: 0 };
+    }
     const { rows } = await client.query(
       `SELECT n.id, n.title, n.body, n.severity, n.barangay_name,
               ARRAY_AGG(t.expo_push_token ORDER BY t.id) AS push_tokens
        FROM user_notifications n
        JOIN user_device_push_tokens t ON t.user_id = n.user_id AND t.is_active = TRUE
-       WHERE n.category = 'flood_sensor'
-         AND n.push_sent_at IS NULL
-         AND (n.push_attempted_at IS NULL OR n.push_attempted_at < NOW() - $2::interval)
-         AND n.created_at >= NOW() - INTERVAL '24 hours'
-         AND ($1::integer IS NULL OR n.user_id = $1)
-       GROUP BY n.id
-       ORDER BY n.created_at
-       LIMIT 100`,
-      [userId, PUSH_RETRY_INTERVAL],
+       WHERE n.id = ANY($1::integer[]) AND n.push_claim_token = $2
+       GROUP BY n.id, n.created_at
+       ORDER BY n.created_at`,
+      [claimed.rows.map((row) => row.id), claimToken],
     );
-    if (!rows.length) return { sent: 0, pending: 0 };
+    await client.query('COMMIT');
+    transactionOpen = false;
 
-    await client.query(
-      `UPDATE user_notifications SET push_attempted_at = NOW()
-       WHERE id = ANY($1::integer[])`,
-      [rows.map((row) => row.id)],
-    );
-
-    // Do not reserve one of the two production Neon connections while the
-    // external Expo request is in flight (up to 12 seconds). The attempted-at
-    // lease prevents another serverless invocation from claiming this batch.
-    await client.query("SELECT pg_advisory_unlock(hashtext('flood_push_delivery'))");
-    lockAcquired = false;
+    // Do not reserve a database connection while Expo is in flight. The
+    // durable claim prevents concurrent logical processing. Delivery is still
+    // at-least-once: a crash after Expo accepts but before acknowledgement can
+    // cause the claim to expire and be retried.
     client.release();
     client = null;
 
@@ -130,22 +151,25 @@ async function performPendingFloodPushDelivery({ userId = null } = {}) {
     if (successfulIds.length) {
       await pool.query(
         `UPDATE user_notifications
-         SET push_sent_at = NOW(), push_error = NULL
-         WHERE id = ANY($1::integer[])`,
-        [successfulIds],
+         SET push_sent_at = NOW(), push_error = NULL,
+             push_claim_token = NULL, push_claimed_at = NULL
+         WHERE id = ANY($1::integer[]) AND push_claim_token = $2`,
+        [successfulIds, claimToken],
       );
     }
     for (const [notificationId, pushError] of failedByNotification) {
       if (successfulNotificationIds.has(notificationId)) continue;
       await pool.query(
-        'UPDATE user_notifications SET push_error = $2 WHERE id = $1',
-        [notificationId, pushError],
+        `UPDATE user_notifications
+         SET push_error = $2, push_claim_token = NULL, push_claimed_at = NULL
+         WHERE id = $1 AND push_claim_token = $3`,
+        [notificationId, pushError, claimToken],
       );
     }
     return { sent: successfulIds.length, pending: rows.length - successfulIds.length };
   } finally {
     if (client) {
-      if (lockAcquired) await client.query("SELECT pg_advisory_unlock(hashtext('flood_push_delivery'))").catch(() => {});
+      if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
       client.release();
     }
   }
