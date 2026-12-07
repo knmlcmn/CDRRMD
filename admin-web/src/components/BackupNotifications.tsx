@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../services/apiClient';
 import BackupModal from './BackupModal';
-import RescueRequestRouteMap, { type RescueRequestRouteMapHandle } from '../barangay/components/RescueRequestRouteMap';
-import RescueImagePreview from '../barangay/components/RescueImagePreview';
+import type { RescueRequestRouteMapHandle } from '../barangay/components/RescueRequestRouteMap';
 import AssignedRescuerField from './AssignedRescuerField';
 import { useRescuerAssignmentPreview } from '../services/rescuerAssignmentPreview';
 import { liveAlertKey } from '../utils/liveAlertKey';
 import '../barangay/components/BackupModal.css';
 import './BackupNotifications.css';
+
+const RescueRequestRouteMap = lazy(() => import('../barangay/components/RescueRequestRouteMap'));
+const RescueImagePreview = lazy(() => import('../barangay/components/RescueImagePreview'));
 
 type Request = {
   id: number;
@@ -183,17 +185,19 @@ export default function BackupNotifications({ reopenReportId, onStandby, onConfi
           ) : <p className="rescue-request-meta">{active.report_code} · Requested {new Date(active.created_at).toLocaleString()}</p>}
         </div>
         {hasRouteLocations ? (
-          <RescueRequestRouteMap
-            ref={rescueMapRef}
-            resident={{ latitude: residentLatitude, longitude: residentLongitude }}
-            evacuationArea={{ latitude: evacuationLatitude, longitude: evacuationLongitude }}
-            rescuer={assignedRescuerLocation}
-            responderKind="cddrmd"
-            residentName={residentName}
-            evacuationAreaName={active.evacuation_area_name || 'Assigned evacuation center'}
-            rescuerName={assignedRescuer?.rescuerName}
-            onRouteMetrics={setRouteMetrics}
-          />
+          <Suspense fallback={<div className="rescue-request-route-unavailable">Loading route map...</div>}>
+            <RescueRequestRouteMap
+              ref={rescueMapRef}
+              resident={{ latitude: residentLatitude, longitude: residentLongitude }}
+              evacuationArea={{ latitude: evacuationLatitude, longitude: evacuationLongitude }}
+              rescuer={assignedRescuerLocation}
+              responderKind="cddrmd"
+              residentName={residentName}
+              evacuationAreaName={active.evacuation_area_name || 'Assigned evacuation center'}
+              rescuerName={assignedRescuer?.rescuerName}
+              onRouteMetrics={setRouteMetrics}
+            />
+          </Suspense>
         ) : <div className="rescue-request-route-unavailable">Route location unavailable</div>}
       </div>
       {error || assignmentPreviewError ? <p role="alert" className="rescue-request-error">{error || assignmentPreviewError}</p> : null}
@@ -211,7 +215,9 @@ export default function BackupNotifications({ reopenReportId, onStandby, onConfi
       </div>
     </BackupModal>
     {showImage && proofImage ? (
-      <RescueImagePreview image={proofImage} residentName={residentName} createdAt={active.created_at} onClose={() => setShowImage(false)} />
+      <Suspense fallback={null}>
+        <RescueImagePreview image={proofImage} residentName={residentName} createdAt={active.created_at} onClose={() => setShowImage(false)} />
+      </Suspense>
     ) : null}
   </>;
 }

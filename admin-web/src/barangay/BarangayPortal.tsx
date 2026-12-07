@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import MonitoringPage from './pages/MonitoringPage';
-import PersonnelAccountsPage from './pages/PersonnelAccountsPage';
-import FloodMonitoringPage from './pages/FloodMonitoringPage';
-import EvacuationCenterPage from './pages/EvacuationCenterPage';
-import DashboardPage from './pages/DashboardPage';
-import HistoryPage from './pages/HistoryPage';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import WaterLevelAlert, { type WaterLevelNoticeKind } from './components/WaterLevelAlert';
 import BackupModal from './components/BackupModal';
-import RescueRequestRouteMap, { type RescueRequestRouteMapHandle } from './components/RescueRequestRouteMap';
-import RescueImagePreview from './components/RescueImagePreview';
+import type { RescueRequestRouteMapHandle } from './components/RescueRequestRouteMap';
 import AssignedRescuerField from '../components/AssignedRescuerField';
 import { API_BASE_URL, api, setAuthToken } from '../services/apiClient';
 import { useRescuerAssignmentPreview } from '../services/rescuerAssignmentPreview';
 import { loadWaterLevelSensors, WATER_LEVEL_POLL_INTERVAL_MS, type WaterLevelSensor } from './services/waterLevelSensors';
 import { liveAlertKey, removeAlertKeysForId } from '../utils/liveAlertKey';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
+const PersonnelAccountsPage = lazy(() => import('./pages/PersonnelAccountsPage'));
+const FloodMonitoringPage = lazy(() => import('./pages/FloodMonitoringPage'));
+const EvacuationCenterPage = lazy(() => import('./pages/EvacuationCenterPage'));
+const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const RescueRequestRouteMap = lazy(() => import('./components/RescueRequestRouteMap'));
+const RescueImagePreview = lazy(() => import('./components/RescueImagePreview'));
 
 type View = 'dashboard' | 'monitoring' | 'flood-monitoring' | 'evacuation-center' | 'account' | 'history';
 type RescueRequestNotice = {
@@ -290,17 +292,19 @@ export default function BarangayPortal({ token, barangayName, onLogout, onAuthEr
           )}
         </div>
         {hasRouteLocations ? (
-          <RescueRequestRouteMap
-            ref={rescueMapRef}
-            resident={{ latitude: residentLatitude, longitude: residentLongitude }}
-            evacuationArea={{ latitude: evacuationLatitude, longitude: evacuationLongitude }}
-            rescuer={assignedRescuerLocation}
-            responderKind="barangay"
-            residentName={residentName}
-            evacuationAreaName={activeRescueRequest.evacuation_area_name || 'Assigned evacuation center'}
-            rescuerName={assignedRescuer?.rescuerName}
-            onRouteMetrics={setRescueRouteMetrics}
-          />
+          <Suspense fallback={<div className="rescue-request-route-unavailable">Loading route map...</div>}>
+            <RescueRequestRouteMap
+              ref={rescueMapRef}
+              resident={{ latitude: residentLatitude, longitude: residentLongitude }}
+              evacuationArea={{ latitude: evacuationLatitude, longitude: evacuationLongitude }}
+              rescuer={assignedRescuerLocation}
+              responderKind="barangay"
+              residentName={residentName}
+              evacuationAreaName={activeRescueRequest.evacuation_area_name || 'Assigned evacuation center'}
+              rescuerName={assignedRescuer?.rescuerName}
+              onRouteMetrics={setRescueRouteMetrics}
+            />
+          </Suspense>
         ) : <div className="rescue-request-route-unavailable">Route location unavailable</div>}
       </div>
       {rescueDecisionError || assignmentPreviewError ? <p className="rescue-request-error" role="alert">{rescueDecisionError || assignmentPreviewError}</p> : null}
@@ -324,19 +328,23 @@ export default function BarangayPortal({ token, barangayName, onLogout, onAuthEr
     <div className="barangay-font-manrope">
       {rescuePopup || popup}
       {showRescueImage && activeRescueRequest && rescueProofImage ? (
-        <RescueImagePreview
-          image={rescueProofImage}
-          residentName={residentName}
-          createdAt={activeRescueRequest.created_at}
-          onClose={() => setShowRescueImage(false)}
-        />
+        <Suspense fallback={null}>
+          <RescueImagePreview
+            image={rescueProofImage}
+            residentName={residentName}
+            createdAt={activeRescueRequest.created_at}
+            onClose={() => setShowRescueImage(false)}
+          />
+        </Suspense>
       ) : null}
-      {view === 'dashboard' ? <DashboardPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} onOpenPendingRescue={reopenPendingRescueRequest} /> : null}
-      {view === 'account' ? <PersonnelAccountsPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} /> : null}
-      {view === 'flood-monitoring' ? <FloodMonitoringPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
-      {view === 'evacuation-center' ? <EvacuationCenterPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenAccount={() => setView('account')} /> : null}
-      {view === 'monitoring' ? <MonitoringPage {...pageProps} focusReportId={focusReportId} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
-      {view === 'history' ? <HistoryPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
+      <Suspense fallback={<p className="p-6 text-sm text-slate-600">Loading portal...</p>}>
+        {view === 'dashboard' ? <DashboardPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} onOpenPendingRescue={reopenPendingRescueRequest} /> : null}
+        {view === 'account' ? <PersonnelAccountsPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} /> : null}
+        {view === 'flood-monitoring' ? <FloodMonitoringPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
+        {view === 'evacuation-center' ? <EvacuationCenterPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenAccount={() => setView('account')} /> : null}
+        {view === 'monitoring' ? <MonitoringPage {...pageProps} focusReportId={focusReportId} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
+        {view === 'history' ? <HistoryPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
+      </Suspense>
     </div>
   );
 }

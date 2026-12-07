@@ -3,6 +3,7 @@ import { API_BASE_URL, api } from '../../services/apiClient';
 import type { EvacuationAreaItem } from '../../types';
 import { buildCalambaMapHtml } from '../../utils/calambaMapHtml';
 import { formatIncidentStatus } from '../../utils/incidentStatus';
+import { keepCurrentIfEqual } from '../../utils/structuralSharing';
 import { isInCurrentManilaWeek } from '../../utils/currentWeek';
 import { d } from '../../adminDesign';
 import BarangayShell from '../components/BarangayShell';
@@ -65,13 +66,14 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
   const incidentsInFlight = useRef(false);
   const centersInFlight = useRef(false);
   const sensorInFlight = useRef(false);
+  const mapFrameRef = useRef<HTMLIFrameElement | null>(null);
 
   const loadIncidents = useCallback(async () => {
     if (incidentsInFlight.current) return;
     incidentsInFlight.current = true;
     try {
       const incidentResponse = await api.get<Incident[]>('/barangay/reports/mine', { params: { scope: 'dashboard' } });
-      setIncidents(Array.isArray(incidentResponse.data) ? incidentResponse.data : []);
+      setIncidents((current) => keepCurrentIfEqual(current, Array.isArray(incidentResponse.data) ? incidentResponse.data : []));
       setError('');
     } catch (requestError: unknown) {
       const status = (requestError as { response?: { status?: number } })?.response?.status;
@@ -87,7 +89,7 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
     centersInFlight.current = true;
     try {
       const centerResponse = await api.get<Center[]>('/barangay/evacuation-centers');
-      setCenters(Array.isArray(centerResponse.data) ? centerResponse.data : []);
+      setCenters((current) => keepCurrentIfEqual(current, Array.isArray(centerResponse.data) ? centerResponse.data : []));
     } catch (requestError: unknown) {
       const status = (requestError as { response?: { status?: number } })?.response?.status;
       if (status === 401) onAuthError();
@@ -101,7 +103,8 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
     sensorInFlight.current = true;
     try {
       const sensors = await loadWaterLevelSensors();
-      setSensor(sensors.find((item) => item.barangayName.toLowerCase() === barangayName.trim().toLowerCase()) || null);
+      const nextSensor = sensors.find((item) => item.barangayName.toLowerCase() === barangayName.trim().toLowerCase()) || null;
+      setSensor((current) => keepCurrentIfEqual(current, nextSensor));
     } catch {
       // Keep the last sensor reading and retry on the next critical refresh.
     } finally {
@@ -141,6 +144,17 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
     .slice(0, 8), [incidents]);
 
   const floodLevel = sensor?.hasReading ? Math.round(sensor.waterLevelPercentage) : 0;
+  const incidentPoints = useMemo(() => incidents
+    .filter((incident) => ['pending', 'accepted', 'in_progress'].includes(String(incident.status).toLowerCase()))
+    .map((incident) => ({
+      reportCode: incident.report_code || `RPT-${String(incident.id).padStart(6, '0')}`,
+      latitude: Number(incident.latitude),
+      longitude: Number(incident.longitude),
+      status: incident.status,
+      reportType: incident.report_type || 'rescue',
+    }))
+    .filter((incident) => Number.isFinite(incident.latitude) && Number.isFinite(incident.longitude)), [incidents]);
+
   const mapHtml = useMemo(() => buildCalambaMapHtml(
     centers.map<EvacuationAreaItem>((center) => ({
       id: center.id,
@@ -157,23 +171,26 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
       created_at: center.created_at,
     })).filter((center) => Number.isFinite(center.latitude) && Number.isFinite(center.longitude)),
     null, [], null, null,
-    incidents
-      .filter((incident) => ['pending', 'accepted', 'in_progress'].includes(String(incident.status).toLowerCase()))
-      .map((incident) => ({
-        reportCode: incident.report_code || `RPT-${String(incident.id).padStart(6, '0')}`,
-        latitude: Number(incident.latitude),
-        longitude: Number(incident.longitude),
-        status: incident.status,
-        reportType: incident.report_type || 'rescue',
-      }))
-      .filter((incident) => Number.isFinite(incident.latitude) && Number.isFinite(incident.longitude)),
+    [],
     `${API_BASE_URL.replace(/\/$/, '')}/flood-risk/calamba/barangays`, '',
     `${API_BASE_URL.replace(/\/$/, '')}/flood-risk/calamba/rain-impact`,
     `${API_BASE_URL.replace(/\/$/, '')}/weather/wind-field`,
     { boundary: true, floodHazard: true, evacuationAreas: true, incidentMarkers: true, responderRoute: false, weatherOverlay: false, temperatureOverlay: false, humidityOverlay: false, windOverlay: false },
     'Closest responder base',
-    { jurisdictionBarangayName: barangayName },
-  ), [barangayName, centers, incidents]);
+    { jurisdictionBarangayName: barangayName, allowLiveRouteUpdates: true },
+  ), [barangayName, centers]);
+
+  const updateMapIncidents = useCallback(() => {
+    mapFrameRef.current?.contentWindow?.postMessage({
+      type: 'rescue-map-update',
+      incidentPoints,
+      responderPoints: [],
+    }, '*');
+  }, [incidentPoints]);
+
+  useEffect(() => {
+    updateMapIncidents();
+  }, [updateMapIncidents]);
 
   return (
     <BarangayShell activeView="dashboard" title="Barangay Dashboard" subtitle={`Live operations overview for Barangay ${barangayName}`}
@@ -229,7 +246,7 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
 
           <article className="min-h-[32rem] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-2 2xl:col-span-1">
             <div className="border-b border-slate-200 px-4 py-3"><h2 className="font-black text-[#173750]">Operations Map</h2><p className="text-xs text-slate-500">Active residents and evacuation centers</p></div>
-            <iframe title="Barangay dashboard operations map" srcDoc={mapHtml} className="h-[27.5rem] w-full border-0" />
+            <iframe ref={mapFrameRef} onLoad={updateMapIncidents} title="Barangay dashboard operations map" srcDoc={mapHtml} className="h-[27.5rem] w-full border-0" />
           </article>
         </section>
 
