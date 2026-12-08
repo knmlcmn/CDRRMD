@@ -41,6 +41,8 @@ test('Resident web and Android weather hero use a full-card cover background', (
   assert.match(weatherSource, /height:\s*126 \* scale/);
   assert.match(weatherSource, /hero:\s*\{[^\n]+width:\s*'100%'/);
   assert.match(weatherSource, /hero:\s*\{[^\n]+overflow:\s*'hidden'/);
+  assert.match(weatherSource, /heroBackgroundImage:\s*\{[^\n]+width:\s*'100%'[^\n]+height:\s*'100%'[^\n]+borderRadius:\s*14/);
+  assert.match(weatherSource, /heroForeground:\s*\{\s*\.\.\.StyleSheet\.absoluteFillObject\s*\}/);
   assert.match(weatherSource, /<View style=\{st\.heroCopy\}>[\s\S]+<View style=\{\[st\.heroArtwork/);
   assert.doesNotMatch(weatherSource, /resizeMethod="resize"/);
 });

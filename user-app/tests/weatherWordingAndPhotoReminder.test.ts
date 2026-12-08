@@ -27,14 +27,23 @@ test('Open-Meteo UI presents model output as estimates and directs users to PAGA
   assert.doesNotMatch(residentMap, /(?:textContent|innerHTML)[^\n]*LIVE (?:WEATHER|RAIN|WIND|THUNDER)/i);
 });
 
-test('Resident Web keeps the photo reminder with the Add Photo action', () => {
-  const uploadStart = rescueScreen.indexOf('<View style={[st.uploadButtonContainer');
-  const reminder = rescueScreen.indexOf('Add a photo of the situation before sending your request.');
+test('Resident Web and Android align rescue actions above the photo reminder', () => {
+  const actionRow = rescueScreen.indexOf('st.bottomActionRow');
+  const uploadStart = rescueScreen.indexOf('<View style={st.uploadButtonContainer}', actionRow);
   const uploadEnd = rescueScreen.indexOf('</View>', uploadStart);
+  const submitStart = rescueScreen.indexOf('st.submitButtonContainer', uploadEnd);
+  const actionRowEnd = rescueScreen.indexOf('</View>', submitStart);
+  const reminderRow = rescueScreen.indexOf('<View style={st.photoReminderRow}>', actionRowEnd);
+  const reminder = rescueScreen.indexOf('Add a photo of the situation before sending your request.');
   const notes = rescueScreen.indexOf('style={st.notesInput}');
 
-  assert.ok(uploadStart >= 0, 'photo action container should exist');
-  assert.ok(reminder > uploadStart && reminder < uploadEnd, 'reminder should be inside the photo action container');
+  assert.ok(actionRow >= 0 && uploadStart > actionRow, 'photo action should be in the action row');
+  assert.ok(submitStart > uploadEnd && submitStart < actionRowEnd, 'submit action should share the action row');
+  assert.ok(reminderRow > actionRowEnd, 'photo reminder row should follow the action row');
+  assert.ok(reminder > reminderRow, 'reminder should be directly below the photo action');
   assert.ok(reminder < notes, 'reminder should appear before the later request fields');
   assert.equal(rescueScreen.match(/Add a photo of the situation before sending your request\./g)?.length, 1);
+  assert.match(rescueScreen, /bottomActionRow:\s*\{[^\n]+alignItems:\s*'stretch'/);
+  assert.match(rescueScreen, /uploadBtn:\s*\{[\s\S]*?minHeight:\s*44/);
+  assert.match(rescueScreen, /submitBtn:\s*\{[\s\S]*?minHeight:\s*44/);
 });

@@ -2251,20 +2251,19 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           >
             <View style={[
               st.bottomActionRow,
-              (isSmall || isAlertVerifiedRequest) && st.stackOnSmall,
+              isAlertVerifiedRequest && st.stackOnSmall,
             ]}>
               {!isAlertVerifiedRequest ? (
-                <View style={[st.uploadButtonContainer, isSmall && st.fullWidthButton]}>
+                <View style={st.uploadButtonContainer}>
                   <TouchableOpacity style={st.uploadBtn} activeOpacity={0.88} onPress={handleUploadProof}>
                     <MaterialCommunityIcons name="camera" size={17} color="#fff" />
                     <Text style={st.uploadBtnText}>Add Photo</Text>
                   </TouchableOpacity>
-                  <Text style={st.photoReminder}>Add a photo of the situation before sending your request.</Text>
                 </View>
               ) : null}
               <View style={[
                 st.submitButtonContainer,
-                (isSmall || isAlertVerifiedRequest) && st.fullWidthButton,
+                isAlertVerifiedRequest && st.fullWidthButton,
                 isAlertVerifiedRequest && st.centeredSubmitContainer,
               ]}>
                 <TouchableOpacity
@@ -2283,6 +2282,12 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
                 </TouchableOpacity>
               </View>
             </View>
+            {!isAlertVerifiedRequest ? (
+              <View style={st.photoReminderRow}>
+                <Text style={st.photoReminder}>Add a photo of the situation before sending your request.</Text>
+                <View style={st.photoReminderSpacer} />
+              </View>
+            ) : null}
             <View style={[st.peopleSelector, isSmall && st.stackOnSmall]}>
               <View style={st.peopleSelectorCopy}>
                 <Text style={st.peopleSelectorLabel}>{Platform.OS === 'web' ? 'People who need help' : 'People needing rescue'}</Text>
@@ -2598,11 +2603,13 @@ const st = StyleSheet.create({
   },
   floatingCancelText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
 
-  bottomActionRow: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 10, gap: 8 },
+  bottomActionRow: { width: '100%', flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', marginTop: 10, gap: 8 },
   stackOnSmall: { flexDirection: 'column', alignItems: 'center' },
   fullWidthButton: { flex: 0, width: '100%' },
   uploadButtonContainer: { flex: 1, alignItems: 'stretch' },
   submitButtonContainer: { flex: 1, alignItems: 'stretch' },
+  photoReminderRow: { width: '100%', flexDirection: 'row', gap: 8 },
+  photoReminderSpacer: { flex: 1 },
   centeredSubmitContainer: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   centeredSubmitButton: { alignSelf: 'center', maxWidth: 340, minHeight: 46 },
   peopleSelector: { marginTop: 10, borderWidth: 1, borderColor: editorial.border, borderRadius: 12, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -2616,6 +2623,7 @@ const st = StyleSheet.create({
   peopleSelectorValue: { minWidth: 28, color: editorial.ink, fontSize: 18, fontWeight: '900', textAlign: 'center' },
   uploadBtn: {
     flex: 1,
+    minHeight: 44,
     backgroundColor: editorial.accent,
     borderRadius: 10,
     flexDirection: 'row', alignItems: 'center',
@@ -2624,9 +2632,10 @@ const st = StyleSheet.create({
     gap: 6,
   },
   uploadBtnText: { color: '#fff', fontSize: 14, fontWeight: '800' },
-  photoReminder: { color: '#475569', fontSize: 11, fontWeight: '600', lineHeight: 15, marginTop: 5 },
+  photoReminder: { flex: 1, color: '#475569', fontSize: 11, fontWeight: '600', lineHeight: 15, marginTop: 5 },
   submitBtn: {
     width: '100%',
+    minHeight: 44,
     backgroundColor: '#15803d',
     borderRadius: 10,
     alignItems: 'center',
