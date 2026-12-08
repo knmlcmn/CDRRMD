@@ -8,6 +8,7 @@ import { isInCurrentManilaWeek } from '../../utils/currentWeek';
 import { d } from '../../adminDesign';
 import BarangayShell from '../components/BarangayShell';
 import { loadWaterLevelSensors, WATER_LEVEL_POLL_INTERVAL_MS, type WaterLevelSensor } from '../services/waterLevelSensors';
+import { startStaggeredPolling } from '../../utils/staggeredPolling';
 
 type Props = {
   barangayName: string;
@@ -114,19 +115,19 @@ export default function DashboardPage({ barangayName, onLogout, onAuthError, onO
 
   useEffect(() => {
     Promise.allSettled([loadIncidents(), loadCenters(), loadSensor()]).finally(() => setLoading(false));
-    const incidentTimer = window.setInterval(() => void loadIncidents(), 5_000);
-    const centerTimer = window.setInterval(() => {
+    const stopIncidents = startStaggeredPolling(() => void loadIncidents(), 5_000);
+    const stopCenters = startStaggeredPolling(() => {
       if (document.visibilityState === 'visible') void loadCenters();
     }, 60_000);
-    const sensorTimer = window.setInterval(() => void loadSensor(), WATER_LEVEL_POLL_INTERVAL_MS);
+    const stopSensor = startStaggeredPolling(() => void loadSensor(), WATER_LEVEL_POLL_INTERVAL_MS);
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') void loadCenters();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.clearInterval(incidentTimer);
-      window.clearInterval(centerTimer);
-      window.clearInterval(sensorTimer);
+      stopIncidents();
+      stopCenters();
+      stopSensor();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [loadCenters, loadIncidents, loadSensor]);

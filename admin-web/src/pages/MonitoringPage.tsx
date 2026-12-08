@@ -10,6 +10,7 @@ import { formatIncidentStatus, INCIDENT_STATUS_FILTERS, type IncidentStatusFilte
 import type { RescuerAssignmentPreview as AssignmentPreview } from '../services/rescuerAssignmentPreview';
 import { isLiveResponder, liveResponderCoordinate } from '../services/liveResponderPresence';
 import PopulationDataManager from '../components/PopulationDataManager';
+import { refreshBackupRequests, subscribeBackupRequests } from '../services/backupRequestFeed';
 
 type Props = {
   onLogout: () => void;
@@ -178,18 +179,15 @@ export default function MonitoringPage({ onLogout, onOpenDashboard, onOpenAdmin,
     }
 
     try {
-      const [reportsResponse, backupResponse, liveLocationsResponse] = await Promise.all([
+      const [reportsResponse, liveLocationsResponse] = await Promise.all([
         api.get('/reports'),
-        api.get('/backup-requests'),
         api.get('/rescuers/live-locations'),
       ]);
 
       const nextReports = Array.isArray(reportsResponse.data) ? reportsResponse.data : [];
-      const nextBackupRequests = Array.isArray(backupResponse.data) ? backupResponse.data : [];
       const nextCityRescuers = Array.isArray(liveLocationsResponse.data) ? liveLocationsResponse.data : [];
 
       setReports((current) => preserveUnchangedArray(current, nextReports, REPORT_LIVE_FIELDS));
-      setBackupRequests((current) => preserveUnchangedArray(current, nextBackupRequests, BACKUP_LIVE_FIELDS));
       setCityRescuers((current) => preserveUnchangedArray(current, nextCityRescuers));
 
       setSelectedReportId((currentId) => {
@@ -215,6 +213,10 @@ export default function MonitoringPage({ onLogout, onOpenDashboard, onOpenAdmin,
       }
     }
   }, [onAuthError]);
+
+  useEffect(() => subscribeBackupRequests((rows) => {
+    setBackupRequests((current) => preserveUnchangedArray(current, rows as BackupRequest[], BACKUP_LIVE_FIELDS));
+  }), []);
 
   const loadEvacuationAreas = useCallback(async () => {
     if (areasLoadInFlightRef.current) return;
@@ -586,6 +588,7 @@ export default function MonitoringPage({ onLogout, onOpenDashboard, onOpenAdmin,
         });
       }
 
+      await refreshBackupRequests().catch(() => []);
       setActionMode(null);
       setAssignmentPreview(null);
       setDeclineExplanation('');

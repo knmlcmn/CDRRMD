@@ -9,6 +9,7 @@ import type { IncidentReport, EvacuationAreaItem } from '../../types';
 import { buildCalambaMapHtml, type Coordinate } from '../../utils/calambaMapHtml';
 import { formatIncidentStatus, INCIDENT_STATUS_FILTERS, type IncidentStatusFilter } from '../../utils/incidentStatus';
 import { isLiveResponder, liveResponderCoordinate } from '../../services/liveResponderPresence';
+import { startStaggeredPolling } from '../../utils/staggeredPolling';
 
 type Props = {
   barangayName: string;
@@ -265,14 +266,14 @@ export default function MonitoringPage({ barangayName, onLogout, onOpenDashboard
     loadData(true).catch(() => {});
     loadEvacuationAreas().catch(() => {});
     loadRainRanking().catch(() => {});
-    const rt = setInterval(() => {
+    const stopReports = startStaggeredPolling(() => {
       setPresenceNow(Date.now());
       loadData(false).catch(() => {});
     }, 5000);
-    const areasTimer = setInterval(() => {
+    const stopAreas = startStaggeredPolling(() => {
       if (document.visibilityState === 'visible') loadEvacuationAreas().catch(() => {});
     }, 60_000);
-    const rr = setInterval(() => {
+    const stopRain = startStaggeredPolling(() => {
       if (document.visibilityState === 'visible') loadRainRanking().catch(() => {});
     }, 10 * 60_000);
     const onVisibilityChange = () => {
@@ -284,9 +285,9 @@ export default function MonitoringPage({ barangayName, onLogout, onOpenDashboard
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      clearInterval(rt);
-      clearInterval(areasTimer);
-      clearInterval(rr);
+      stopReports();
+      stopAreas();
+      stopRain();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [loadData, loadEvacuationAreas, loadRainRanking]);

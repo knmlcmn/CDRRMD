@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../services/apiClient';
 import BarangayShell from '../components/BarangayShell';
+import { startStaggeredPolling } from '../../utils/staggeredPolling';
 
 type Props = {
   barangayName: string;
@@ -48,6 +49,7 @@ type CasesPayload = {
   current: EvacueeCase[];
   resolved: EvacueeCase[];
 };
+type PagedCasesPayload = { items: EvacueeCase[]; page: number; pageSize: number; total: number; totalPages: number };
 
 type Tab = 'incoming' | 'resolved' | 'outgoing';
 type ApiError = { response?: { status?: number; data?: { message?: string } } };
@@ -61,6 +63,9 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
   const [centerId, setCenterId] = useState<number | null>(null);
   const [cases, setCases] = useState<CasesPayload>({ incoming: [], outgoing: [], current: [], resolved: [] });
   const [tab, setTab] = useState<Tab>('incoming');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState('');
   const [manualCount, setManualCount] = useState('0');
   const [isManualCountDirty, setIsManualCountDirty] = useState(false);
@@ -80,14 +85,14 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
   }, []);
 
   const loadCases = useCallback(async (id: number) => {
-    const { data } = await api.get<CasesPayload>(`/barangay/evacuation-centers/${id}/cases`);
-    setCases({
-      incoming: Array.isArray(data.incoming) ? data.incoming : [],
-      outgoing: Array.isArray(data.outgoing) ? data.outgoing : [],
-      current: Array.isArray(data.current) ? data.current : [],
-      resolved: Array.isArray(data.resolved) ? data.resolved : [],
+    const { data } = await api.get<PagedCasesPayload>(`/barangay/evacuation-centers/${id}/cases`, {
+      params: { view: tab, page, limit: 25, search: search.trim() || undefined },
     });
-  }, []);
+    const items = Array.isArray(data?.items) ? data.items : [];
+    setCases((current) => ({ ...current, [tab]: items }));
+    setTotal(Number(data?.total || 0));
+    setTotalPages(Math.max(1, Number(data?.totalPages || 1)));
+  }, [page, search, tab]);
 
   const refresh = useCallback(async (showLoading = false) => {
     if (showLoading) setLoading(true);
@@ -107,11 +112,11 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
   useEffect(() => {
     if (!centerId) { setCases({ incoming: [], outgoing: [], current: [], resolved: [] }); return undefined; }
     void loadCases(centerId).catch(() => setError('Failed to load evacuation-center cases.'));
-    const timer = window.setInterval(() => {
-      void Promise.all([loadCases(centerId), loadCenters()]).catch(() => {});
-    }, 3_000);
-    return () => window.clearInterval(timer);
+    const stopCases = startStaggeredPolling(() => { void loadCases(centerId).catch(() => {}); }, 3_000);
+    const stopCenters = startStaggeredPolling(() => { void loadCenters().catch(() => {}); }, 15_000);
+    return () => { stopCases(); stopCenters(); };
   }, [centerId, loadCases, loadCenters]);
+  useEffect(() => { setPage(1); }, [search, tab]);
   useEffect(() => {
     if (selectedCenter && !isManualCountDirty) setManualCount(String(selectedCenter.current_count));
   }, [selectedCenter, isManualCountDirty]);
@@ -154,10 +159,8 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
   }
 
   const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const tabCases = tab === 'incoming' ? cases.incoming : tab === 'outgoing' ? cases.outgoing : cases.resolved;
-    return tabCases.filter((item) => !needle || String(item.resident_name || '').toLowerCase().includes(needle));
-  }, [cases.incoming, cases.outgoing, cases.resolved, search, tab]);
+    return tab === 'incoming' ? cases.incoming : tab === 'outgoing' ? cases.outgoing : cases.resolved;
+  }, [cases.incoming, cases.outgoing, cases.resolved, tab]);
 
   const emptyText = tab === 'incoming'
     ? 'No incoming cases awaiting confirmation.'
@@ -225,6 +228,7 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
               </tbody>
             </table>
           </div>
+          <div className="mt-3 flex items-center justify-between gap-3 text-xs font-semibold text-slate-500"><span>{rows.length} of {total} cases shown</span><span className="flex items-center gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">Previous</button><span>Page {page} of {totalPages}</span><button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">Next</button></span></div>
         </section>
       </div>
     </BarangayShell>

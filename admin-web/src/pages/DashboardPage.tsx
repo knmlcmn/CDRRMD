@@ -17,6 +17,8 @@ import { formatIncidentStatus } from '../utils/incidentStatus';
 import { isInCurrentManilaWeek } from '../utils/currentWeek';
 import { isLiveResponder, liveResponderCoordinate } from '../services/liveResponderPresence';
 import { keepCurrentIfEqual } from '../utils/structuralSharing';
+import { subscribeBackupRequests } from '../services/backupRequestFeed';
+import { startStaggeredPolling } from '../utils/staggeredPolling';
 
 type Coordinate = { latitude: number; longitude: number };
 type CityRescuerLocation = RescuerAccount & { kind: 'barangay' | 'cddrmd' };
@@ -171,12 +173,8 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
     if (criticalLoadInFlightRef.current) return;
     criticalLoadInFlightRef.current = true;
     try {
-      const [reportsResponse, backupResponse] = await Promise.all([
-        api.get('/reports', { params: { scope: 'dashboard' } }),
-        api.get('/backup-requests'),
-      ]);
+      const reportsResponse = await api.get('/reports', { params: { scope: 'dashboard' } });
       const reports = Array.isArray(reportsResponse.data) ? reportsResponse.data : [];
-      const nextBackupRequests = Array.isArray(backupResponse.data) ? backupResponse.data : [];
       const nextIncidents = reports.map((report: MonitoringReport) => ({
         caseId: report.report_code || `RPT-${report.id}`,
         type: report.report_type || report.incident_type || 'incident',
@@ -189,7 +187,6 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
         createdAt: report.created_at,
       }));
       setOperationalReports((current) => keepCurrentIfEqual(current, reports));
-      setBackupRequests((current) => keepCurrentIfEqual(current, nextBackupRequests));
       setIncidents((current) => keepCurrentIfEqual(current, nextIncidents));
     } catch (err: unknown) {
       const apiError = err as { response?: { status?: number } };
@@ -198,6 +195,10 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
       criticalLoadInFlightRef.current = false;
     }
   }, [onAuthError]);
+
+  useEffect(() => subscribeBackupRequests((rows) => {
+    setBackupRequests((current) => keepCurrentIfEqual(current, rows as BackupRequest[]));
+  }), []);
 
   async function loadWaterLevels() {
     const nextSensors = await loadWaterLevelSensors();
@@ -210,20 +211,20 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
     loadCriticalFeed().catch(() => {});
     loadWaterLevels().catch(() => {});
 
-    const refreshTimer = setInterval(() => {
+    const stopRefresh = startStaggeredPolling(() => {
       if (document.visibilityState === 'visible') loadFeed(false);
     }, 60_000);
 
-    const criticalTimer = setInterval(() => {
+    const stopCritical = startStaggeredPolling(() => {
       loadCriticalFeed().catch(() => {});
     }, 5_000);
 
-    const liveLocationsTimer = setInterval(() => {
+    const stopLiveLocations = startStaggeredPolling(() => {
       setPresenceNow(Date.now());
       loadLiveLocations().catch(() => {});
     }, 5_000);
 
-    const waterLevelTimer = setInterval(() => {
+    const stopWaterLevels = startStaggeredPolling(() => {
       loadWaterLevels().catch(() => {});
     }, WATER_LEVEL_POLL_INTERVAL_MS);
 
@@ -239,10 +240,10 @@ export default function DashboardPage({ onLogout, onOpenAdmin, onOpenUsers, onOp
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
-      clearInterval(refreshTimer);
-      clearInterval(criticalTimer);
-      clearInterval(liveLocationsTimer);
-      clearInterval(waterLevelTimer);
+      stopRefresh();
+      stopCritical();
+      stopLiveLocations();
+      stopWaterLevels();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [loadCriticalFeed, loadFeed, loadLiveLocations]);

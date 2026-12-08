@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../services/apiClient';
+import { refreshBackupRequests, subscribeBackupRequests } from '../services/backupRequestFeed';
 import BackupModal from './BackupModal';
 import type { RescueRequestRouteMapHandle } from '../barangay/components/RescueRequestRouteMap';
 import AssignedRescuerField from './AssignedRescuerField';
@@ -49,32 +50,16 @@ export default function BackupNotifications({ reopenReportId, onStandby, onConfi
   const [proofLoading, setProofLoading] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<{ distanceKm: number; etaMinutes: number } | null>();
   const acknowledging = useRef(false);
-  const pending = useRef(false);
   const rescueMapRef = useRef<RescueRequestRouteMapHandle | null>(null);
   useEffect(() => {
-    let stopped = false;
-    const refresh = async () => {
-      if (pending.current) return;
-      pending.current = true;
-      try {
-        const { data } = await api.get<Request[]>('/backup-requests');
-        if (!stopped) setRequests(data);
-      } catch {
-        // Retain outstanding alerts during outages and retry on the next poll.
-      } finally { pending.current = false; }
-    };
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh();
-    }, 5000);
+    const unsubscribe = subscribeBackupRequests((rows) => setRequests(rows as Request[]));
     const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible') void refreshBackupRequests().catch(() => {});
     };
     window.addEventListener('focus', refreshWhenVisible);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
-      stopped = true;
-      window.clearInterval(timer);
+      unsubscribe();
       window.removeEventListener('focus', refreshWhenVisible);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
@@ -114,6 +99,7 @@ export default function BackupNotifications({ reopenReportId, onStandby, onConfi
         throw new Error('No available CDRRMD Rescuer can be dispatched right now.');
       }
       await api.patch(`/backup-requests/${active.id}/acknowledge`, { rescuerId: assignmentPreview.rescuer.rescuerId });
+      await refreshBackupRequests().catch(() => []);
       setDismissed((current) => new Set(current).add(liveAlertKey(active.id, active.created_at)));
       setRequests((current) => current.filter((request) => request.id !== active.id));
       onStandby();

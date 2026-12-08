@@ -28,6 +28,7 @@ type Props = {
 };
 
 type ApiError = { response?: { status?: number; data?: { message?: string } } };
+type HistoryPage = { items: IncidentHistoryRecord[]; page: number; pageSize: number; total: number; totalPages: number };
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => ({
   value: String(index + 1),
@@ -54,6 +55,9 @@ export default function IncidentHistoryModal({ open, scopeLabel, onClose, onAuth
   const [year, setYear] = useState('');
   const [search, setSearch] = useState('');
   const [knownYears, setKnownYears] = useState<number[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -64,12 +68,14 @@ export default function IncidentHistoryModal({ open, scopeLabel, onClose, onAuth
       setLoading(true);
       setError('');
       try {
-        const { data } = await api.get<IncidentHistoryRecord[]>('/reports/history', {
-          params: { month: month || undefined, year: year || undefined, search: search.trim() || undefined },
+        const { data } = await api.get<HistoryPage>('/reports/history', {
+          params: { month: month || undefined, year: year || undefined, search: search.trim() || undefined, page, limit: 50 },
           signal: controller.signal,
         });
-        const nextRecords = Array.isArray(data) ? data : [];
+        const nextRecords = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
         setRecords(nextRecords);
+        setTotal(Array.isArray(data) ? nextRecords.length : Number(data?.total || 0));
+        setTotalPages(Array.isArray(data) ? 1 : Math.max(1, Number(data?.totalPages || 1)));
         const receivedYears = nextRecords
           .map((record) => new Date(record.created_at).getFullYear())
           .filter(Number.isFinite);
@@ -92,7 +98,9 @@ export default function IncidentHistoryModal({ open, scopeLabel, onClose, onAuth
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [month, onAuthError, open, search, year]);
+  }, [month, onAuthError, open, page, search, year]);
+
+  useEffect(() => { setPage(1); }, [month, search, year]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -163,7 +171,10 @@ export default function IncidentHistoryModal({ open, scopeLabel, onClose, onAuth
           </table>
           {loading ? <div className="px-4 py-8 text-center text-sm font-semibold text-slate-500">Loading incident history...</div> : null}
         </div>
-        <footer className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-500 sm:px-5">{loading ? 'Updating records...' : `${records.length} record${records.length === 1 ? '' : 's'} shown`}</footer>
+        <footer className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-500 sm:px-5">
+          <span>{loading ? 'Updating records...' : `${records.length} of ${total} record${total === 1 ? '' : 's'} shown`}</span>
+          <span className="flex items-center gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-50">Previous</button><span>Page {page} of {totalPages}</span><button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((value) => Math.min(totalPages, value + 1))} className="rounded border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-50">Next</button></span>
+        </footer>
       </section>
     </div>
   );
