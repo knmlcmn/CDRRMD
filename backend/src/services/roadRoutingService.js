@@ -6,9 +6,9 @@ function hasPracticalRoadSnap(waypoint) {
   return Number.isFinite(distance) && distance <= MAX_ROAD_SNAP_DISTANCE_METERS;
 }
 
-async function findShortestReachableDestination(origin, destinations) {
+async function rankReachableDestinations(origin, destinations) {
   if (!Number.isFinite(origin?.latitude) || !Number.isFinite(origin?.longitude) || destinations.length === 0) {
-    return null;
+    return [];
   }
 
   const points = [origin, ...destinations]
@@ -58,10 +58,15 @@ async function findShortestReachableDestination(origin, destinations) {
         (first, second) =>
           first.distanceMeters - second.distanceMeters ||
           first.durationSeconds - second.durationSeconds,
-      )[0] || null;
+      );
   } finally {
     clearTimeout(timeout);
   }
 }
 
-module.exports = { findShortestReachableDestination };
+async function findShortestReachableDestination(origin, destinations) {
+  const ranked = await rankReachableDestinations(origin, destinations);
+  return ranked[0] || null;
+}
+
+module.exports = { findShortestReachableDestination, rankReachableDestinations };

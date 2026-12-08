@@ -1,12 +1,16 @@
 const express = require('express');
 const auth = require('../middleware/auth');
+const cacheResponse = require('../middleware/cacheResponse');
 const controller = require('../controllers/rescuerController');
 
 const router = express.Router();
 const asyncHandler = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
 router.use(auth);
-router.get('/live-locations', asyncHandler(controller.listLiveLocations));
+router.get('/live-locations', cacheResponse({
+  key: (req) => `coalesced:live-locations:${req.user?.role || ''}:${req.user?.barangayName || ''}`,
+  ttlMs: 0,
+}), asyncHandler(controller.listLiveLocations));
 router.get('/accounts', asyncHandler(controller.listAccounts));
 router.get('/accounts/archived', asyncHandler(controller.listArchivedAccounts));
 router.post('/accounts', asyncHandler(controller.createAccount));

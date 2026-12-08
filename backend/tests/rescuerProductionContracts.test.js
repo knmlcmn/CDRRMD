@@ -7,6 +7,7 @@ const backendRoot = path.resolve(__dirname, '..');
 const controller = fs.readFileSync(path.join(backendRoot, 'src/controllers/rescuerController.js'), 'utf8');
 const dispatchService = fs.readFileSync(path.join(backendRoot, 'src/services/rescuerDispatchService.js'), 'utf8');
 const dbConfig = fs.readFileSync(path.join(backendRoot, 'src/config/db.js'), 'utf8');
+const connectionConfig = fs.readFileSync(path.join(backendRoot, 'src/config/databaseConnectionConfig.js'), 'utf8');
 
 test('responder location updates preserve atomic transitions with verified supported routing', () => {
   assert.match(controller, /await client\.query\('BEGIN'\)/);
@@ -26,7 +27,9 @@ test('heartbeat and location endpoints both refresh responder presence', () => {
 });
 
 test('production pool limits remain deployment-configurable and bounded on Vercel', () => {
-  assert.match(dbConfig, /process\.env\.DB_POOL_MAX \|\| \(process\.env\.VERCEL \? 2 : 10\)/);
-  assert.match(dbConfig, /idleTimeoutMillis: Number\(process\.env\.DB_IDLE_TIMEOUT_MS \|\| 30000\)/);
+  assert.match(connectionConfig, /process\.env\.DB_POOL_MAX \|\| \(process\.env\.VERCEL \? 2 : 10\)/);
+  assert.match(dbConfig, /process\.env\.VERCEL \? 10_000 : 30_000/);
   assert.match(dbConfig, /connectionTimeoutMillis: Number\(process\.env\.DB_CONNECT_TIMEOUT_MS \|\| 5000\)/);
+  assert.match(dbConfig, /maxLifetimeSeconds/);
+  assert.match(connectionConfig, /host\.includes\('-pooler\.'\)/);
 });

@@ -1,4 +1,4 @@
-const { findShortestReachableDestination } = require('./roadRoutingService');
+const { rankReachableDestinations } = require('./roadRoutingService');
 const { isSupportedBarangay } = require('./supportedBarangays');
 
 const ROUTING_LOCK_ID = 880021;
@@ -42,15 +42,39 @@ async function findNearestAvailableEvacuationArea(
     allowOtherBarangays = false,
   } = {},
 ) {
-  await lockEvacuationCapacity(client);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const candidates = await findAvailableEvacuationAreaCandidates(client, latitude, longitude, {
+    preferredAreaId,
+    requirePreferredArea,
+    requiredSlots,
+    excludeReportId,
+    barangayName,
+    allowOtherBarangays,
+  });
+  return candidates?.[0] || null;
+}
+
+async function findAvailableEvacuationAreaCandidates(
+  client,
+  latitude,
+  longitude,
+  {
+    preferredAreaId = null,
+    requirePreferredArea = false,
+    requiredSlots = 1,
+    excludeReportId = null,
+    barangayName = null,
+    allowOtherBarangays = false,
+  } = {},
+) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
 
   const excludedId = Number(excludeReportId);
   const excludesReport = Number.isSafeInteger(excludedId) && excludedId > 0;
   const summarySql = reservationSummary(excludesReport ? '$2' : '');
   const preferredId = Number(preferredAreaId);
+  let reachablePreferred = null;
   const requiredBarangay = String(barangayName || '').trim();
-  if (!requiredBarangay) return null;
+  if (!requiredBarangay) return [];
 
   if (Number.isSafeInteger(preferredId) && preferredId > 0) {
     const preferred = await client.query(
@@ -70,15 +94,18 @@ async function findNearestAvailableEvacuationArea(
     const area = preferred.rows[0];
     if (area && (!allowOtherBarangays || isSupportedBarangay(area.barangay))
       && Number(area.total_evacuees) + requiredSlots <= Number(area.capacity)) {
-      const reachable = await findShortestReachableDestination(
+      const reachable = await rankReachableDestinations(
         { latitude, longitude },
         [{ ...area, latitude: Number(area.latitude), longitude: Number(area.longitude) }],
       );
-      if (reachable) return area;
+      if (reachable.length) {
+        if (requirePreferredArea) return [area];
+        reachablePreferred = area;
+      }
     }
-    if (requirePreferredArea) return null;
+    if (requirePreferredArea) return [];
   } else if (requirePreferredArea) {
-    return null;
+    return [];
   }
 
   const availableSummarySql = reservationSummary(excludesReport ? '$2' : '');
@@ -99,10 +126,11 @@ async function findNearestAvailableEvacuationArea(
       ? (excludesReport ? [requiredSlots, excludedId] : [requiredSlots])
       : (excludesReport ? [requiredSlots, excludedId, requiredBarangay] : [requiredSlots, requiredBarangay]),
   );
-  const candidateRows = allowOtherBarangays
+  let candidateRows = allowOtherBarangays
     ? available.rows.filter((area) => isSupportedBarangay(area.barangay))
     : available.rows;
-  const routed = await findShortestReachableDestination(
+  candidateRows = candidateRows.filter((area) => Number(area.id) !== Number(reachablePreferred?.id));
+  const routed = await rankReachableDestinations(
     { latitude, longitude },
     candidateRows.map((area) => ({
       ...area,
@@ -110,17 +138,41 @@ async function findNearestAvailableEvacuationArea(
       longitude: Number(area.longitude),
     })),
   );
-  return routed?.destination || null;
+  const ranked = routed.map((candidate) => candidate.destination);
+  return reachablePreferred ? [reachablePreferred, ...ranked] : ranked;
+}
+
+async function revalidateEvacuationAreaCandidates(
+  client,
+  candidates,
+  { requiredSlots = 1, excludeReportId = null, barangayName = null, allowOtherBarangays = false } = {},
+) {
+  const candidateIds = candidates
+    .map((area) => Number(area?.id))
+    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  if (!candidateIds.length) return null;
+  await lockEvacuationCapacity(client);
+  for (const id of candidateIds) {
+    const area = await evacuationAreaStillHasCapacity(client, id, {
+      requiredSlots,
+      excludeReportId,
+      barangayName,
+      allowOtherBarangays,
+      capacityLockHeld: true,
+    });
+    if (area) return area;
+  }
+  return null;
 }
 
 async function evacuationAreaStillHasCapacity(
   client,
   evacuationAreaId,
-  { requiredSlots = 1, excludeReportId = null, barangayName = null, allowOtherBarangays = false } = {},
+  { requiredSlots = 1, excludeReportId = null, barangayName = null, allowOtherBarangays = false, capacityLockHeld = false } = {},
 ) {
   const id = Number(evacuationAreaId);
   if (!Number.isSafeInteger(id) || id <= 0) return null;
-  await lockEvacuationCapacity(client);
+  if (!capacityLockHeld) await lockEvacuationCapacity(client);
   const slots = Math.max(1, Number(requiredSlots || 1));
   const excludedId = Number(excludeReportId);
   const excludesReport = Number.isSafeInteger(excludedId) && excludedId > 0;
@@ -152,7 +204,9 @@ async function evacuationAreaStillHasCapacity(
 
 module.exports = {
   evacuationAreaStillHasCapacity,
+  findAvailableEvacuationAreaCandidates,
   findNearestAvailableEvacuationArea,
   hasValidDestinationCoordinates,
   lockEvacuationCapacity,
+  revalidateEvacuationAreaCandidates,
 };

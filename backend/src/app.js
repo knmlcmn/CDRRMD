@@ -11,7 +11,7 @@ const { getRedisState } = require('./config/redis');
 const { getRuntimeConfigStatus } = require('./config/runtimeConfig');
 const auth = require('./middleware/auth');
 const rateLimit = require('./middleware/rateLimit');
-const { performanceMiddleware, snapshot: performanceSnapshot } = require('./services/performanceMonitor');
+const { eventLoopSnapshot, performanceMiddleware, snapshot: performanceSnapshot } = require('./services/performanceMonitor');
 const { getCacheStats } = require('./services/cacheService');
 const authRoutes = require('./routes/authRoutes');
 const contentRoutes = require('./routes/contentRoutes');
@@ -120,11 +120,14 @@ app.get('/api/performance', auth, (req, res) => {
     process: {
       uptimeSeconds: Math.floor(process.uptime()),
       memoryMb: Object.fromEntries(Object.entries(process.memoryUsage()).map(([key, value]) => [key, Number((value / 1048576).toFixed(2))])),
+      eventLoop: eventLoopSnapshot(),
     },
     databasePool: {
       total: pool.totalCount,
       idle: pool.idleCount,
       waiting: pool.waitingCount,
+      ...pool.getDatabaseConnectionDiagnostics(),
+      metrics: pool.getPoolMetrics(),
     },
     redis: getRedisState(),
     cache: getCacheStats(),

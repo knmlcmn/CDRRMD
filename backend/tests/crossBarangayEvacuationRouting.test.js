@@ -45,8 +45,8 @@ test('verified road distance may select a supported cross-barangay center', asyn
   });
 
   assert.equal(area.id, 2);
-  assert.equal(client.queries.length, 2);
-  assert.doesNotMatch(client.queries[1].sql, /LOWER\(ea\.barangay\) = LOWER/);
+  assert.equal(client.queries.length, 1);
+  assert.doesNotMatch(client.queries[0].sql, /LOWER\(ea\.barangay\) = LOWER/);
 });
 
 test('cross-barangay routing returns unavailable when OSRM verifies no route', async (context) => {

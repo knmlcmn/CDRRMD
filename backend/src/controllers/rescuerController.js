@@ -4,7 +4,8 @@ const { httpError } = require('../utils/httpError');
 const { isSupportedBarangay } = require('../services/supportedBarangays');
 const {
   evacuationAreaStillHasCapacity,
-  findNearestAvailableEvacuationArea,
+  findAvailableEvacuationAreaCandidates,
+  revalidateEvacuationAreaCandidates,
 } = require('../services/evacuationRoutingService');
 const { loadHardwareSensorSnapshot } = require('../services/hardwareSensorService');
 const { listVisibleLiveRescuers } = require('../services/rescuerPresenceService');
@@ -439,6 +440,76 @@ async function heartbeatPresence(req, res) {
   return res.json({ online: true, lastSeenAt: rows[0].last_seen_at });
 }
 
+async function planEvacuationRoutingForLocation(scope, userId, observation) {
+  const { rows } = await pool.query(
+    `SELECT br.picked_up_at, br.responder_acknowledged_at,
+            br.pickup_proximity_started_at, br.pickup_proximity_sample_count,
+            br.pickup_last_observed_at,
+            ir.id AS report_id, ir.status, ir.assigned_barangay, ir.evacuees_reserved,
+            ir.evacuation_area_id, ir.latitude AS incident_latitude,
+            ir.longitude AS incident_longitude
+     FROM backup_requests br
+     JOIN incident_reports ir ON ir.id = br.report_id
+     WHERE br.assigned_rescuer_id = $1 AND br.dispatch_type = $2
+       AND ($3::text IS NULL OR LOWER(ir.assigned_barangay) = LOWER($3))
+       AND br.arrived_at IS NULL AND br.declined_at IS NULL
+       AND ir.status IN ('pending', 'accepted', 'in_progress')
+     ORDER BY br.assigned_at, br.id
+     LIMIT 1`,
+    [userId, scope.dispatchType, scope.barangayName],
+  );
+  const assignment = rows[0];
+  if (!assignment?.responder_acknowledged_at) return [];
+
+  const requiredSlots = Math.max(1, Number(assignment.evacuees_reserved || 1));
+  let shouldRoute = Boolean(assignment.picked_up_at);
+  let origin = { latitude: observation.latitude, longitude: observation.longitude };
+  if (!assignment.picked_up_at && assignment.status === 'accepted') {
+    const incidentDistance = assignment.incident_latitude != null && assignment.incident_longitude != null
+      ? distanceMeters(
+          observation.latitude,
+          observation.longitude,
+          Number(assignment.incident_latitude),
+          Number(assignment.incident_longitude),
+        )
+      : Number.POSITIVE_INFINITY;
+    const inference = evaluatePickupObservation({
+      capturedAt: observation.capturedAt,
+      accuracyMeters: observation.accuracyMeters,
+      distanceMeters: incidentDistance,
+      acknowledgedAt: assignment.responder_acknowledged_at,
+      previousObservedAt: assignment.pickup_last_observed_at,
+      proximityStartedAt: assignment.pickup_proximity_started_at,
+      proximitySampleCount: assignment.pickup_proximity_sample_count,
+    });
+    shouldRoute = inference.qualified;
+    origin = {
+      latitude: Number(assignment.incident_latitude),
+      longitude: Number(assignment.incident_longitude),
+    };
+  }
+  if (!shouldRoute) return [];
+
+  if (assignment.picked_up_at && assignment.evacuation_area_id) {
+    const snapshotArea = await evacuationAreaStillHasCapacity(pool, assignment.evacuation_area_id, {
+      requiredSlots,
+      excludeReportId: assignment.report_id,
+      barangayName: assignment.assigned_barangay,
+      allowOtherBarangays: true,
+      capacityLockHeld: true,
+    });
+    if (snapshotArea) return [];
+  }
+
+  return findAvailableEvacuationAreaCandidates(pool, origin.latitude, origin.longitude, {
+    preferredAreaId: assignment.picked_up_at ? null : assignment.evacuation_area_id,
+    requiredSlots,
+    excludeReportId: assignment.report_id,
+    barangayName: assignment.assigned_barangay,
+    allowOtherBarangays: true,
+  });
+}
+
 async function updateMyLocation(req, res) {
   const scope = responseScope(req);
   const latitude = Number(req.body?.latitude);
@@ -459,6 +530,13 @@ async function updateMyLocation(req, res) {
     || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
     throw httpError(400, 'Valid latitude and longitude are required.');
   }
+  // Any OSRM table request is performed from this unlocked preflight. The
+  // transaction below repeats assignment checks and revalidates capacity.
+  const plannedEvacuationAreas = await planEvacuationRoutingForLocation(
+    scope,
+    req.user.userId,
+    { latitude, longitude, accuracyMeters, capturedAt },
+  );
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -543,27 +621,16 @@ async function updateMyLocation(req, res) {
 
     if (!assignment.picked_up_at && assignment.status === 'accepted' && pickupInference?.qualified) {
       const requiredSlots = Math.max(1, Number(assignment.evacuees_reserved || 1));
-      let destinationArea = assignment.evacuation_area_id
-        ? await evacuationAreaStillHasCapacity(client, assignment.evacuation_area_id, {
-            requiredSlots,
-            excludeReportId: assignment.report_id,
-            barangayName: assignment.assigned_barangay,
-            allowOtherBarangays: true,
-          })
-        : null;
-      if (!destinationArea) {
-        destinationArea = await findNearestAvailableEvacuationArea(
-          client,
-          Number(assignment.incident_latitude),
-          Number(assignment.incident_longitude),
-          {
-            requiredSlots,
-            excludeReportId: assignment.report_id,
-            barangayName: assignment.assigned_barangay,
-            allowOtherBarangays: true,
-          },
-        );
-      }
+      const destinationArea = await revalidateEvacuationAreaCandidates(
+        client,
+        plannedEvacuationAreas,
+        {
+          requiredSlots,
+          excludeReportId: assignment.report_id,
+          barangayName: assignment.assigned_barangay,
+          allowOtherBarangays: true,
+        },
+      );
       if (!destinationArea) {
         await client.query(
           `UPDATE backup_requests
@@ -664,10 +731,9 @@ async function updateMyLocation(req, res) {
         },
       );
       if (!currentArea) {
-        const replacementArea = await findNearestAvailableEvacuationArea(
+        const replacementArea = await revalidateEvacuationAreaCandidates(
           client,
-          latitude,
-          longitude,
+          plannedEvacuationAreas,
           {
             requiredSlots,
             excludeReportId: assignment.report_id,

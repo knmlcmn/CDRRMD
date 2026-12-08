@@ -30,7 +30,9 @@ async function listCenters(req, res) {
             GREATEST(capacity - LEAST(evacuees, capacity), 0)::int AS remaining_capacity,
             is_active, created_at
      FROM evacuation_areas
-     WHERE LOWER(barangay) = LOWER($1)
+     WHERE barangay_id = (
+       SELECT id FROM barangays WHERE LOWER(name) = LOWER($1) LIMIT 1
+     )
      ORDER BY is_active DESC, name`,
     [barangayName],
   );
@@ -43,6 +45,69 @@ async function listCases(req, res) {
   if (!Number.isSafeInteger(centerId) || centerId <= 0) throw httpError(400, 'Invalid evacuation center.');
   const center = await findOwnedCenter(pool, centerId, barangayName);
   if (!center) throw httpError(404, 'Evacuation center not found in your jurisdiction.');
+
+  const view = String(req.query?.view || '').trim().toLowerCase();
+  if (view) {
+    const viewPredicates = {
+      incoming: 'picked_up_at IS NOT NULL AND evacuation_arrived_at IS NULL AND dispatch_arrived_at IS NULL',
+      outgoing: 'evacuation_arrived_at IS NOT NULL AND departure_requested_at IS NOT NULL AND departure_confirmed_at IS NULL',
+      current: 'evacuation_arrived_at IS NOT NULL AND departure_confirmed_at IS NULL',
+      resolved: "(status = 'resolved' OR evacuation_arrived_at IS NOT NULL)",
+    };
+    if (!viewPredicates[view]) throw httpError(400, 'Invalid evacuation case view.');
+    const page = Math.max(1, Number.parseInt(String(req.query?.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query?.limit || '25'), 10) || 25));
+    const offset = (page - 1) * limit;
+    const search = String(req.query?.search || '').trim().toLowerCase().slice(0, 120);
+    const { rows } = await pool.query(
+      `WITH cases AS (
+         SELECT ir.id, ir.report_code, ir.incident_type, ir.location, ir.status,
+                ir.evacuees_reserved, ir.created_at, ir.resolved_at,
+                ir.evacuation_arrived_at, ir.departure_requested_at, ir.departure_confirmed_at,
+                ir.evacuation_area_id, ea.name AS evacuation_area_name,
+                ea.barangay AS evacuation_area_barangay,
+                NULLIF(TRIM(CONCAT_WS(' ', resident.first_name, resident.last_name)), '') AS resident_name,
+                resident.contact_number,
+                dispatch.id AS dispatch_id, dispatch.picked_up_at,
+                dispatch.arrived_at AS dispatch_arrived_at,
+                dispatch.arrived_at, dispatch.assigned_rescuer_id,
+                NULLIF(TRIM(CONCAT_WS(' ', rescuer.first_name, rescuer.last_name)), '') AS rescuer_name
+         FROM incident_reports ir
+         JOIN evacuation_areas ea ON ea.id = ir.evacuation_area_id
+         JOIN users resident ON resident.id = ir.reported_by
+         LEFT JOIN LATERAL (
+           SELECT br.id, br.picked_up_at, br.arrived_at, br.assigned_rescuer_id
+           FROM backup_requests br
+           WHERE br.report_id = ir.id AND br.declined_at IS NULL
+           ORDER BY br.picked_up_at DESC NULLS LAST,
+             CASE WHEN br.dispatch_type = 'barangay_responder' THEN 0 ELSE 1 END, br.id DESC
+           LIMIT 1
+         ) dispatch ON TRUE
+         LEFT JOIN users rescuer ON rescuer.id = dispatch.assigned_rescuer_id
+         WHERE ir.report_type = 'rescue' AND ea.barangay_id = (
+           SELECT id FROM barangays WHERE LOWER(name) = LOWER($1) LIMIT 1
+         )
+       )
+       SELECT cases.*, COUNT(*) OVER() AS total_count
+       FROM cases
+       WHERE ${viewPredicates[view]}
+         AND ($2::text = '' OR LOWER(COALESCE(resident_name, '')) LIKE '%' || $2 || '%'
+           OR LOWER(COALESCE(report_code, '')) LIKE '%' || $2 || '%')
+       ORDER BY COALESCE(evacuation_arrived_at, picked_up_at, created_at) DESC, id DESC
+       LIMIT $3 OFFSET $4`,
+      [barangayName, search, limit, offset],
+    );
+    const total = Number(rows[0]?.total_count || 0);
+    return res.json({
+      center,
+      items: rows.map(({ total_count: _totalCount, dispatch_arrived_at: _dispatchArrivedAt, ...item }) => item),
+      view,
+      page,
+      pageSize: limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
+  }
 
   const { rows } = await pool.query(
     `SELECT ir.id, ir.report_code, ir.incident_type, ir.location, ir.status,

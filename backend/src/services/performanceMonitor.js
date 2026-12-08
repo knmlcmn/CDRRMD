@@ -1,5 +1,10 @@
+const { monitorEventLoopDelay, performance } = require('node:perf_hooks');
+
 const MAX_SAMPLES_PER_ROUTE = 1_000;
 const routeStats = new Map();
+const eventLoopDelay = monitorEventLoopDelay({ resolution: 20 });
+eventLoopDelay.enable();
+let previousEventLoopUtilization = performance.eventLoopUtilization();
 
 function routeKey(req) {
   const normalized = String(req.route?.path || req.path || req.originalUrl || '')
@@ -41,6 +46,20 @@ function snapshot() {
   }).sort((left, right) => right.p95Ms - left.p95Ms);
 }
 
+function eventLoopSnapshot() {
+  const utilization = performance.eventLoopUtilization(previousEventLoopUtilization);
+  previousEventLoopUtilization = performance.eventLoopUtilization();
+  const result = {
+    utilization: Number(utilization.utilization.toFixed(4)),
+    delayP50Ms: Number((eventLoopDelay.percentile(50) / 1e6).toFixed(2)),
+    delayP95Ms: Number((eventLoopDelay.percentile(95) / 1e6).toFixed(2)),
+    delayP99Ms: Number((eventLoopDelay.percentile(99) / 1e6).toFixed(2)),
+    delayMaxMs: Number((eventLoopDelay.max / 1e6).toFixed(2)),
+  };
+  eventLoopDelay.reset();
+  return result;
+}
+
 function performanceMiddleware(req, res, next) {
   const started = process.hrtime.bigint();
   const originalEnd = res.end;
@@ -56,4 +75,4 @@ function performanceMiddleware(req, res, next) {
   next();
 }
 
-module.exports = { performanceMiddleware, snapshot };
+module.exports = { eventLoopSnapshot, performanceMiddleware, snapshot };

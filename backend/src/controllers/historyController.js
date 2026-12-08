@@ -19,7 +19,15 @@ function parseFilters(req) {
     error.status = 400;
     throw error;
   }
-  return { page, month, year, search, offset: (page - 1) * PAGE_SIZE };
+  let periodStart = null;
+  let periodEnd = null;
+  if (year !== null) {
+    const firstMonth = month === null ? 0 : month - 1;
+    const monthCount = month === null ? 12 : 1;
+    periodStart = new Date(Date.UTC(year, firstMonth, 1) - 8 * 60 * 60 * 1000);
+    periodEnd = new Date(Date.UTC(year, firstMonth + monthCount, 1) - 8 * 60 * 60 * 1000);
+  }
+  return { page, month, year, search, periodStart, periodEnd, monthOnly: year === null ? month : null, offset: (page - 1) * PAGE_SIZE };
 }
 
 function historyScope(req) {
@@ -59,20 +67,25 @@ async function listIncidentHistory(req, res) {
             COUNT(*) OVER() AS total_count
      FROM incident_reports r
      LEFT JOIN users reporter ON reporter.id = r.reported_by
-     WHERE LOWER(r.assigned_barangay) = ANY($1::text[])
+     WHERE r.assigned_barangay_id IN (
+       SELECT id FROM barangays WHERE LOWER(name) = ANY($1::text[])
+     )
        AND r.status = 'resolved'
-       AND ($2::text IS NULL OR LOWER(r.assigned_barangay) = LOWER($2))
-       AND ($3::integer IS NULL OR EXTRACT(MONTH FROM r.created_at) = $3)
-       AND ($4::integer IS NULL OR EXTRACT(YEAR FROM r.created_at) = $4)
-       AND ($5::text = ''
-         OR LOWER(COALESCE(r.report_code, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(CONCAT_WS(' ', reporter.first_name, reporter.last_name), '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(r.location, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(r.assigned_barangay, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(CONCAT('USR-', EXTRACT(YEAR FROM reporter.created_at)::text, '-', LPAD(reporter.id::text, 5, '0')), '')) LIKE '%' || $5 || '%')
+       AND ($2::text IS NULL OR r.assigned_barangay_id = (
+         SELECT id FROM barangays WHERE LOWER(name) = LOWER($2) LIMIT 1
+       ))
+       AND ($3::timestamptz IS NULL OR r.created_at >= $3)
+       AND ($4::timestamptz IS NULL OR r.created_at < $4)
+       AND ($5::integer IS NULL OR EXTRACT(MONTH FROM r.created_at AT TIME ZONE 'Asia/Manila') = $5)
+       AND ($6::text = ''
+         OR LOWER(COALESCE(r.report_code, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(CONCAT_WS(' ', reporter.first_name, reporter.last_name), '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(r.location, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(r.assigned_barangay, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(CONCAT('USR-', EXTRACT(YEAR FROM reporter.created_at)::text, '-', LPAD(reporter.id::text, 5, '0')), '')) LIKE '%' || $6 || '%')
      ORDER BY r.created_at DESC, r.id DESC
-     LIMIT $6 OFFSET $7`,
-    [SUPPORTED_KEYS, barangayName, filters.month, filters.year, filters.search, PAGE_SIZE, filters.offset],
+     LIMIT $7 OFFSET $8`,
+    [SUPPORTED_KEYS, barangayName, filters.periodStart, filters.periodEnd, filters.monthOnly, filters.search, PAGE_SIZE, filters.offset],
   );
   return res.json(paginatedResponse(rows, filters));
 }
@@ -93,19 +106,24 @@ async function listBackupHistory(req, res) {
      LEFT JOIN users rescuer ON rescuer.id = br.assigned_rescuer_id
      WHERE br.dispatch_type = 'cddrmd_backup'
        AND br.arrived_at IS NOT NULL
-       AND LOWER(br.barangay_name) = ANY($1::text[])
-       AND ($2::text IS NULL OR LOWER(br.barangay_name) = LOWER($2))
-       AND ($3::integer IS NULL OR EXTRACT(MONTH FROM br.created_at) = $3)
-       AND ($4::integer IS NULL OR EXTRACT(YEAR FROM br.created_at) = $4)
-       AND ($5::text = ''
-         OR LOWER(COALESCE(ir.report_code, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(br.barangay_name, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(CONCAT_WS(' ', requester.first_name, requester.last_name), '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(CONCAT_WS(' ', rescuer.first_name, rescuer.last_name), '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(CONCAT('BKP-', EXTRACT(YEAR FROM br.created_at)::text, '-', LPAD(br.id::text, 5, '0')), '')) LIKE '%' || $5 || '%')
+       AND br.barangay_id IN (
+         SELECT id FROM barangays WHERE LOWER(name) = ANY($1::text[])
+       )
+       AND ($2::text IS NULL OR br.barangay_id = (
+         SELECT id FROM barangays WHERE LOWER(name) = LOWER($2) LIMIT 1
+       ))
+       AND ($3::timestamptz IS NULL OR br.created_at >= $3)
+       AND ($4::timestamptz IS NULL OR br.created_at < $4)
+       AND ($5::integer IS NULL OR EXTRACT(MONTH FROM br.created_at AT TIME ZONE 'Asia/Manila') = $5)
+       AND ($6::text = ''
+         OR LOWER(COALESCE(ir.report_code, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(br.barangay_name, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(CONCAT_WS(' ', requester.first_name, requester.last_name), '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(CONCAT_WS(' ', rescuer.first_name, rescuer.last_name), '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(CONCAT('BKP-', EXTRACT(YEAR FROM br.created_at)::text, '-', LPAD(br.id::text, 5, '0')), '')) LIKE '%' || $6 || '%')
      ORDER BY br.created_at DESC, br.id DESC
-     LIMIT $6 OFFSET $7`,
-    [SUPPORTED_KEYS, barangayName, filters.month, filters.year, filters.search, PAGE_SIZE, filters.offset],
+     LIMIT $7 OFFSET $8`,
+    [SUPPORTED_KEYS, barangayName, filters.periodStart, filters.periodEnd, filters.monthOnly, filters.search, PAGE_SIZE, filters.offset],
   );
   return res.json(paginatedResponse(rows, filters));
 }
@@ -123,18 +141,23 @@ async function listWaterLevelHistory(req, res) {
             e.created_at,
             COUNT(*) OVER() AS total_count
      FROM flood_sensor_alert_events e
-     WHERE LOWER(e.barangay_name) = ANY($1::text[])
-       AND ($2::text IS NULL OR LOWER(e.barangay_name) = LOWER($2))
-       AND ($3::integer IS NULL OR EXTRACT(MONTH FROM e.created_at) = $3)
-       AND ($4::integer IS NULL OR EXTRACT(YEAR FROM e.created_at) = $4)
-       AND ($5::text = ''
-         OR LOWER(COALESCE(e.event_key, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(e.hardware_no, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(e.barangay_name, '')) LIKE '%' || $5 || '%'
-         OR LOWER(COALESCE(e.level, '')) LIKE '%' || $5 || '%')
+     WHERE e.barangay_id IN (
+       SELECT id FROM barangays WHERE LOWER(name) = ANY($1::text[])
+     )
+       AND ($2::text IS NULL OR e.barangay_id = (
+         SELECT id FROM barangays WHERE LOWER(name) = LOWER($2) LIMIT 1
+       ))
+       AND ($3::timestamptz IS NULL OR e.created_at >= $3)
+       AND ($4::timestamptz IS NULL OR e.created_at < $4)
+       AND ($5::integer IS NULL OR EXTRACT(MONTH FROM e.created_at AT TIME ZONE 'Asia/Manila') = $5)
+       AND ($6::text = ''
+         OR LOWER(COALESCE(e.event_key, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(e.hardware_no, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(e.barangay_name, '')) LIKE '%' || $6 || '%'
+         OR LOWER(COALESCE(e.level, '')) LIKE '%' || $6 || '%')
      ORDER BY e.created_at DESC, e.id DESC
-     LIMIT $6 OFFSET $7`,
-    [SUPPORTED_KEYS, barangayName, filters.month, filters.year, filters.search, PAGE_SIZE, filters.offset],
+     LIMIT $7 OFFSET $8`,
+    [SUPPORTED_KEYS, barangayName, filters.periodStart, filters.periodEnd, filters.monthOnly, filters.search, PAGE_SIZE, filters.offset],
   );
   return res.json(paginatedResponse(rows, filters));
 }

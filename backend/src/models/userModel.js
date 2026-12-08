@@ -883,7 +883,9 @@ async function listReportsByAssignedBarangay(barangayName, currentWeekOnly = fal
        LIMIT 1
      ) dispatch ON TRUE
      LEFT JOIN users responder ON responder.id = dispatch.assigned_rescuer_id
-     WHERE LOWER(ir.assigned_barangay) = LOWER($1)
+     WHERE ir.assigned_barangay_id = (
+       SELECT id FROM barangays WHERE LOWER(name) = LOWER($1) LIMIT 1
+     )
        AND ir.report_type = 'rescue'
        AND ir.status <> 'resolved'
        AND ($2::boolean = FALSE OR ir.created_at >= (date_trunc('week', NOW() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila'))

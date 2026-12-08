@@ -22,7 +22,8 @@ test('evacuation selection permits only explicitly enabled supported cross-baran
   assert.doesNotMatch(routingService, /LIMIT 3/);
   assert.match(rescuerController, /allowOtherBarangays: true/);
   assert.match(reportController, /allowOtherBarangays: true/);
-  assert.match(routingService, /findShortestReachableDestination/);
+  assert.match(routingService, /rankReachableDestinations/);
+  assert.match(routingService, /revalidateEvacuationAreaCandidates/);
 });
 
 test('dispatch acknowledgement is restricted to the assigned responder', () => {

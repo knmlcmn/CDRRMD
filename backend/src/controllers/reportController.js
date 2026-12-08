@@ -15,8 +15,8 @@ const {
 const FLOOD_ALERT_NEARBY_KM = Number(process.env.FLOOD_ALERT_NEARBY_KM || 2.5);
 const { assignNearestAvailableRescuer } = require('../services/rescuerDispatchService');
 const {
-  evacuationAreaStillHasCapacity,
-  findNearestAvailableEvacuationArea,
+  findAvailableEvacuationAreaCandidates,
+  revalidateEvacuationAreaCandidates,
 } = require('../services/evacuationRoutingService');
 const { syncFloodSensorAlerts } = require('../services/floodSensorAlertService');
 const { isExpoPushToken } = require('../services/expoPushService');
@@ -371,6 +371,18 @@ async function createReport(req, res) {
       })
     : { key: null, payloadHash: null, explicit: false };
   const duplicateWindowMinutes = Number(process.env.REPORT_DUPLICATE_WINDOW_MINUTES || 10);
+  // OSRM is deliberately completed before reserving a pooled connection or
+  // opening the capacity-serialization transaction. The chosen route remains
+  // advisory until it is revalidated under the capacity lock below.
+  const plannedEvacuationAreas = normalizedType === 'rescue'
+    ? await findAvailableEvacuationAreaCandidates(pool, lat, lon, {
+        preferredAreaId: evacuationAreaId,
+        requirePreferredArea: false,
+        requiredSlots: rescuePartySize,
+        barangayName: serviceAreaBarangay,
+        allowOtherBarangays: true,
+      })
+    : [];
   const client = await pool.connect();
 
   try {
@@ -438,13 +450,10 @@ async function createReport(req, res) {
     if (normalizedType === 'rescue') {
       // Cross-barangay destinations remain within the supported jurisdiction
       // and are accepted only when the road router verifies reachability.
-      const availableArea = await findNearestAvailableEvacuationArea(
+      const availableArea = await revalidateEvacuationAreaCandidates(
         client,
-        lat,
-        lon,
+        plannedEvacuationAreas,
         {
-          preferredAreaId: evacuationAreaId,
-          requirePreferredArea: false,
           requiredSlots: rescuePartySize,
           barangayName: assignedBarangay,
           allowOtherBarangays: true,
@@ -659,7 +668,7 @@ async function getMyReports(req, res) {
       r.are_people_trapped,
       r.estimated_people,
       r.notes,
-      r.image_base64,
+      (r.image_base64 IS NOT NULL AND r.image_base64 <> '') AS has_image,
       r.status,
       r.evacuation_area_id,
       r.evacuation_area_name,
@@ -702,6 +711,63 @@ async function getMyReports(req, res) {
      ORDER BY r.created_at DESC
      LIMIT 200`,
     [userId],
+  );
+
+  return res.json(result.rows);
+}
+
+async function getRescueSummary(req, res) {
+  const userId = Number(req.user?.userId);
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
+    return res.status(401).json({ message: 'Invalid token payload.' });
+  }
+  if (req.user?.role !== 'user') {
+    return res.status(403).json({ message: 'Resident account access required.' });
+  }
+
+  const reportId = Number(req.query?.reportId);
+  if (!Number.isSafeInteger(reportId) || reportId <= 0) {
+    return res.status(400).json({ message: 'A valid rescue report is required.' });
+  }
+
+  const result = await pool.query(
+    `SELECT
+      r.id,
+      r.report_code,
+      r.status,
+      r.latitude,
+      r.longitude,
+      r.created_at,
+      r.updated_at,
+      r.assigned_team,
+      r.decline_explanation,
+      r.evacuation_area_id,
+      r.evacuation_area_name,
+      ea.latitude AS evacuation_latitude,
+      ea.longitude AS evacuation_longitude,
+      dispatch.dispatch_type,
+      dispatch.responder_acknowledged_at,
+      dispatch.picked_up_at,
+      NULLIF(TRIM(CONCAT_WS(' ', responder.first_name, responder.last_name)), '') AS rescuer_name,
+      CASE WHEN ${liveLocationSql('responder')} THEN responder.current_latitude END AS rescuer_latitude,
+      CASE WHEN ${liveLocationSql('responder')} THEN responder.current_longitude END AS rescuer_longitude,
+      CASE WHEN ${liveLocationSql('responder')} THEN responder.location_updated_at END AS rescuer_location_updated_at
+     FROM incident_reports r
+     LEFT JOIN evacuation_areas ea ON ea.id = r.evacuation_area_id
+     LEFT JOIN LATERAL (
+       SELECT br.dispatch_type, br.assigned_rescuer_id,
+              br.responder_acknowledged_at, br.picked_up_at
+       FROM backup_requests br
+       WHERE br.report_id = r.id AND br.assigned_rescuer_id IS NOT NULL
+         AND br.arrived_at IS NULL AND br.declined_at IS NULL
+       ORDER BY CASE WHEN br.dispatch_type = 'cddrmd_backup' THEN 0 ELSE 1 END,
+         br.assigned_at DESC NULLS LAST, br.id DESC
+       LIMIT 1
+     ) dispatch ON TRUE
+     LEFT JOIN users responder ON responder.id = dispatch.assigned_rescuer_id
+     WHERE r.id = $1 AND r.reported_by = $2 AND r.report_type = 'rescue'
+     LIMIT 1`,
+    [reportId, userId],
   );
 
   return res.json(result.rows);
@@ -835,6 +901,21 @@ async function getReportHistory(req, res) {
     return res.status(403).json({ message: 'No barangay is assigned to this account.' });
   }
 
+  const paginated = req.query?.page !== undefined || req.query?.limit !== undefined;
+  const page = Math.max(1, Number.parseInt(String(req.query?.page || '1'), 10) || 1);
+  const limit = paginated
+    ? Math.min(100, Math.max(1, Number.parseInt(String(req.query?.limit || '50'), 10) || 50))
+    : 1000;
+  const offset = paginated ? (page - 1) * limit : 0;
+  let periodStart = null;
+  let periodEnd = null;
+  if (year !== null) {
+    const firstMonth = month === null ? 0 : month - 1;
+    const monthCount = month === null ? 12 : 1;
+    periodStart = new Date(Date.UTC(year, firstMonth, 1) - 8 * 60 * 60 * 1000);
+    periodEnd = new Date(Date.UTC(year, firstMonth + monthCount, 1) - 8 * 60 * 60 * 1000);
+  }
+
   const result = await pool.query(
     `SELECT r.id, r.report_code, r.report_type, r.incident_type, r.status,
             r.location, r.assigned_barangay, r.evacuation_area_name,
@@ -842,25 +923,37 @@ async function getReportHistory(req, res) {
             u.id AS reporter_id,
             CONCAT('USR-', EXTRACT(YEAR FROM u.created_at)::text, '-', LPAD(u.id::text, 5, '0')) AS reporter_account_id,
             NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS reporter_name,
-            u.username AS reporter_username, u.contact_number, u.email
+            u.username AS reporter_username, u.contact_number, u.email,
+            COUNT(*) OVER() AS total_count
      FROM incident_reports r
      LEFT JOIN users u ON u.id = r.reported_by
      WHERE r.status = 'resolved'
-       AND ($1::text IS NULL OR LOWER(r.assigned_barangay) = LOWER($1))
-       AND ($2::integer IS NULL OR EXTRACT(MONTH FROM r.created_at) = $2)
-       AND ($3::integer IS NULL OR EXTRACT(YEAR FROM r.created_at) = $3)
-       AND ($4::text = ''
-         OR LOWER(COALESCE(r.report_code, '')) LIKE '%' || $4 || '%'
-         OR LOWER(COALESCE(u.username, '')) LIKE '%' || $4 || '%'
-         OR LOWER(COALESCE(CONCAT_WS(' ', u.first_name, u.last_name), '')) LIKE '%' || $4 || '%'
-         OR LOWER(COALESCE(CONCAT('USR-', EXTRACT(YEAR FROM u.created_at)::text, '-', LPAD(u.id::text, 5, '0')), '')) LIKE '%' || $4 || '%'
-         OR COALESCE(u.id::text, '') = $4)
+       AND ($1::text IS NULL OR r.assigned_barangay_id = (
+         SELECT id FROM barangays WHERE LOWER(name) = LOWER($1) LIMIT 1
+       ))
+       AND ($2::timestamptz IS NULL OR r.created_at >= $2)
+       AND ($3::timestamptz IS NULL OR r.created_at < $3)
+       AND ($4::integer IS NULL OR EXTRACT(MONTH FROM r.created_at AT TIME ZONE 'Asia/Manila') = $4)
+       AND ($5::text = ''
+         OR LOWER(COALESCE(r.report_code, '')) LIKE '%' || $5 || '%'
+         OR LOWER(COALESCE(u.username, '')) LIKE '%' || $5 || '%'
+         OR LOWER(COALESCE(CONCAT_WS(' ', u.first_name, u.last_name), '')) LIKE '%' || $5 || '%'
+         OR LOWER(COALESCE(CONCAT('USR-', EXTRACT(YEAR FROM u.created_at)::text, '-', LPAD(u.id::text, 5, '0')), '')) LIKE '%' || $5 || '%'
+         OR COALESCE(u.id::text, '') = $5)
      ORDER BY r.created_at DESC, r.id DESC
-     LIMIT 1000`,
-    [barangayName, month, year, search],
+     LIMIT $6 OFFSET $7`,
+    [barangayName, periodStart, periodEnd, year === null ? month : null, search, limit, offset],
   );
 
-  return res.json(result.rows);
+  const total = Number(result.rows[0]?.total_count || 0);
+  const items = result.rows.map(({ total_count: _totalCount, ...item }) => item);
+  return res.json(paginated ? {
+    items,
+    page,
+    pageSize: limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  } : items);
 }
 
 async function updateReportStatus(req, res) {
@@ -968,6 +1061,22 @@ async function updateReportStatus(req, res) {
     }
   }
 
+  const plannedDestinationAreas = current.report_type === 'rescue'
+    && ['accepted', 'resolved'].includes(nextStatus)
+    ? await findAvailableEvacuationAreaCandidates(
+        pool,
+        Number(current.latitude),
+        Number(current.longitude),
+        {
+          preferredAreaId: current.evacuation_area_id,
+          requiredSlots: Math.max(1, Number(current.evacuees_reserved || 1)),
+          excludeReportId: current.id,
+          barangayName: current.assigned_barangay,
+          allowOtherBarangays: true,
+        },
+      )
+    : [];
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -984,30 +1093,16 @@ async function updateReportStatus(req, res) {
 
         // Prefer the evacuation area already assigned to this rescue (set when
         // the resident first requested rescue) as long as it still has room.
-        let destinationArea = current.evacuation_area_id
-          ? await evacuationAreaStillHasCapacity(client, current.evacuation_area_id, {
-              requiredSlots: Math.max(1, Number(current.evacuees_reserved || 1)),
-              excludeReportId: current.id,
-              barangayName: current.assigned_barangay,
-              allowOtherBarangays: true,
-            })
-          : null;
-
-        // If the assigned center filled up, calculate another reachable center
-        // from the resident's location using actual driving distance.
-        if (!destinationArea) {
-          destinationArea = await findNearestAvailableEvacuationArea(
-            client,
-            Number(current.latitude),
-            Number(current.longitude),
-            {
-              requiredSlots: Math.max(1, Number(current.evacuees_reserved || 1)),
-              excludeReportId: current.id,
-              barangayName: current.assigned_barangay,
-              allowOtherBarangays: true,
-            },
-          );
-        }
+        const destinationArea = await revalidateEvacuationAreaCandidates(
+          client,
+          plannedDestinationAreas,
+          {
+            requiredSlots: Math.max(1, Number(current.evacuees_reserved || 1)),
+            excludeReportId: current.id,
+            barangayName: current.assigned_barangay,
+            allowOtherBarangays: true,
+          },
+        );
 
         if (!destinationArea) {
           await client.query('ROLLBACK');
@@ -1191,12 +1286,10 @@ async function updateReportStatus(req, res) {
     let effectiveEvacueesReserved = Math.max(1, Number(current.evacuees_reserved || 1));
 
     if (nextStatus === 'accepted' && current.report_type === 'rescue') {
-      const destinationArea = await findNearestAvailableEvacuationArea(
+      const destinationArea = await revalidateEvacuationAreaCandidates(
         client,
-        Number(current.latitude),
-        Number(current.longitude),
+        plannedDestinationAreas,
         {
-          preferredAreaId: current.evacuation_area_id,
           requiredSlots: effectiveEvacueesReserved,
           excludeReportId: current.id,
           barangayName: current.assigned_barangay,
@@ -1226,12 +1319,10 @@ async function updateReportStatus(req, res) {
 
     if (nextStatus === 'resolved' && current.report_type === 'rescue') {
       if (!effectiveEvacuationAreaId) {
-        const destinationArea = await findNearestAvailableEvacuationArea(
+        const destinationArea = await revalidateEvacuationAreaCandidates(
           client,
-          Number(current.latitude),
-          Number(current.longitude),
+          plannedDestinationAreas,
           {
-            preferredAreaId: current.evacuation_area_id,
             requiredSlots: effectiveEvacueesReserved,
             excludeReportId: current.id,
             barangayName: current.assigned_barangay,
@@ -1428,22 +1519,6 @@ async function getMyNotifications(req, res) {
     return res.status(401).json({ message: 'Invalid token payload.' });
   }
 
-  const expiredTestAccount = await pool.query(
-    `DELETE FROM users
-     WHERE id = $1
-       AND COALESCE(is_test_account, FALSE) = TRUE
-       AND test_account_expires_at IS NOT NULL
-       AND test_account_expires_at <= NOW()
-     RETURNING id`,
-    [userId],
-  );
-  if (expiredTestAccount.rows.length > 0) {
-    return res.status(401).json({
-      code: 'TEST_ACCOUNT_EXPIRED',
-      message: 'The temporary notification test account has expired.',
-    });
-  }
-
   const latitude = Number(req.query?.latitude);
   const longitude = Number(req.query?.longitude);
   const hasLocation = Number.isFinite(latitude) && Number.isFinite(longitude)
@@ -1472,10 +1547,16 @@ async function getMyNotifications(req, res) {
     console.error('Unable to synchronize flood sensor alerts.', error);
   }
 
+  // Read account expiry state and notifications in one checkout. Normal
+  // resident polling is read-only; the account row is deleted only when the
+  // database confirms that a temporary test account has expired.
   const notifications = await pool.query(
     `SELECT n.id, n.user_id, n.report_id, n.title, n.body, n.category, n.severity,
             n.barangay_name, n.source_event_key, n.created_at, n.read_at,
             COALESCE(u.is_test_account, FALSE) AS is_test_account,
+            (COALESCE(u.is_test_account, FALSE) = TRUE
+              AND u.test_account_expires_at IS NOT NULL
+              AND u.test_account_expires_at <= NOW()) AS account_expired,
             CASE
               WHEN COALESCE(n.category, 'report') <> 'flood_sensor' THEN TRUE
               WHEN COALESCE($2::varchar, u.current_barangay_name, u.barangay_name, '') = '' THEN TRUE
@@ -1486,14 +1567,33 @@ async function getMyNotifications(req, res) {
                 ''
               ))
             END AS matches_current_location
-     FROM user_notifications n
-     JOIN users u ON u.id = n.user_id
-     WHERE n.user_id = $1
-     ORDER BY n.created_at DESC`,
+     FROM users u
+     LEFT JOIN LATERAL (
+       SELECT id, user_id, report_id, title, body, category, severity,
+              barangay_name, source_event_key, created_at, read_at
+       FROM user_notifications
+       WHERE user_id = u.id
+       ORDER BY created_at DESC
+     ) n ON TRUE
+     WHERE u.id = $1
+     ORDER BY n.created_at DESC NULLS LAST`,
     [userId, nearby?.name || null],
   );
-
-  return res.json(notifications.rows);
+  if (notifications.rows[0]?.account_expired) {
+    await pool.query(
+      `DELETE FROM users
+       WHERE id = $1 AND COALESCE(is_test_account, FALSE) = TRUE
+         AND test_account_expires_at IS NOT NULL AND test_account_expires_at <= NOW()`,
+      [userId],
+    );
+    return res.status(401).json({
+      code: 'TEST_ACCOUNT_EXPIRED',
+      message: 'The temporary notification test account has expired.',
+    });
+  }
+  return res.json(notifications.rows
+    .filter((row) => row.id !== null)
+    .map(({ account_expired: _accountExpired, ...row }) => row));
 }
 
 async function markAllNotificationsRead(req, res) {
@@ -1610,6 +1710,7 @@ module.exports = {
   previewRescueRouting,
   createReport,
   getMyReports,
+  getRescueSummary,
   getReports,
   getReportImage,
   getReportHistory,

@@ -474,6 +474,41 @@ const MIGRATIONS = [
         ADD COLUMN IF NOT EXISTS submission_payload_hash VARCHAR(64);
     `,
   },
+  {
+    version: 14,
+    name: 'optimize_phase2_polling_history_and_capacity_queries',
+    sql: `
+      CREATE INDEX IF NOT EXISTS incident_reports_resolved_barangay_created_idx
+        ON incident_reports (assigned_barangay_id, created_at DESC, id DESC)
+        WHERE status = 'resolved';
+
+      CREATE INDEX IF NOT EXISTS incident_reports_resolved_created_idx
+        ON incident_reports (created_at DESC, id DESC)
+        WHERE status = 'resolved';
+
+      CREATE INDEX IF NOT EXISTS incident_reports_evacuation_cases_idx
+        ON incident_reports (evacuation_area_id, created_at DESC, id DESC)
+        INCLUDE (status, evacuation_arrived_at, departure_requested_at, departure_confirmed_at)
+        WHERE report_type = 'rescue' AND evacuation_area_id IS NOT NULL;
+
+      CREATE INDEX IF NOT EXISTS incident_reports_reporter_active_created_idx
+        ON incident_reports (reported_by, created_at DESC)
+        INCLUDE (location, latitude, longitude, submission_idempotency_key)
+        WHERE status IN ('pending', 'accepted', 'in_progress');
+
+      CREATE INDEX IF NOT EXISTS backup_requests_report_active_dispatch_idx
+        ON backup_requests (report_id, dispatch_type, assigned_at DESC, id DESC)
+        INCLUDE (assigned_rescuer_id, responder_acknowledged_at, picked_up_at)
+        WHERE arrived_at IS NULL AND declined_at IS NULL;
+
+      CREATE INDEX IF NOT EXISTS backup_requests_rescuer_active_assignment_idx
+        ON backup_requests (assigned_rescuer_id, dispatch_type, assigned_at, id)
+        WHERE arrived_at IS NULL AND declined_at IS NULL;
+
+      CREATE INDEX IF NOT EXISTS user_notifications_user_created_idx
+        ON user_notifications (user_id, created_at DESC);
+    `,
+  },
 ];
 
 const DEFAULT_ADVISORY_LOCK_TIMEOUT_MS = 5_000;

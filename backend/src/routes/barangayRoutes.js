@@ -1,6 +1,7 @@
 const express = require('express');
 const auth = require('../middleware/auth');
 const authFlexible = require('../middleware/authFlexible');
+const cacheResponse = require('../middleware/cacheResponse');
 const {
   listAccounts,
   listArchivedAccounts,
@@ -21,6 +22,12 @@ const barangayRescuer = require('../controllers/barangayRescuerController');
 const rescuerAccounts = require('../controllers/rescuerController');
 
 const router = express.Router();
+const coalescedBarangayRead = (name) => cacheResponse({
+  key: (req) => `coalesced:${name}:${req.user?.role || ''}:${req.user?.barangayName || ''}:${req.originalUrl}`,
+  // Zero-TTL entries are never reused after the in-flight request settles;
+  // concurrent identical polls share only the authoritative live response.
+  ttlMs: 0,
+});
 
 // Wrap async route handlers so unhandled rejections reach the global error middleware
 function asyncHandler(fn) {
@@ -41,12 +48,12 @@ router.get('/personnel', auth, asyncHandler(rescuerAccounts.listAccounts));
 router.post('/personnel', auth, asyncHandler(rescuerAccounts.createAccount));
 router.patch('/personnel/:id', auth, asyncHandler(rescuerAccounts.updateAccount));
 router.delete('/personnel/:id', auth, asyncHandler(rescuerAccounts.archiveAccount));
-router.get('/reports/mine', auth, asyncHandler(getMyReports));
+router.get('/reports/mine', auth, coalescedBarangayRead('reports'), asyncHandler(getMyReports));
 router.get('/reports/:id/image', auth, asyncHandler(getReportImage));
 router.get('/reports/:id/rescuer-preview', auth, asyncHandler(barangayRescuer.previewNearestRescuer));
 router.patch('/reports/:id/status', auth, asyncHandler(updateReportStatus));
-router.get('/evacuation-centers', auth, asyncHandler(evacuationCenter.listCenters));
-router.get('/evacuation-centers/:centerId/cases', auth, asyncHandler(evacuationCenter.listCases));
+router.get('/evacuation-centers', auth, coalescedBarangayRead('centers'), asyncHandler(evacuationCenter.listCenters));
+router.get('/evacuation-centers/:centerId/cases', auth, coalescedBarangayRead('center-cases'), asyncHandler(evacuationCenter.listCases));
 router.patch('/evacuation-centers/:centerId/count', auth, asyncHandler(evacuationCenter.updateManualCount));
 router.patch('/evacuation-centers/:centerId/cases/:reportId/arrival', auth, asyncHandler(evacuationCenter.confirmArrival));
 router.patch('/evacuation-centers/:centerId/cases/:reportId/departure-request', auth, asyncHandler(evacuationCenter.recordDeparture));
