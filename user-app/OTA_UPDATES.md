@@ -2,7 +2,7 @@
 
 The Residents and Rescuers portals are bundled in the same Android application.
 Production APKs use the EAS Update `production` channel, which currently maps to
-the EAS branch of the same name. The app checks over HTTPS when it starts,
+the EAS branch `resident-alert-reliability-v7`. The app checks over HTTPS when it starts,
 downloads a compatible update, and normally runs it on the next restart. Expo's
 anti-bricking and rollback behavior remains enabled.
 
@@ -12,7 +12,7 @@ Create a least-privilege Expo access token for an account that can publish to
 `@polmokmoktomi/user-app`. Save it as the GitHub Actions repository secret
 `EXPO_TOKEN`. Never commit the token.
 
-Install the version `1.0.3` / versionCode `7` production APK once. It retains
+Install the version `1.0.5` / versionCode `11` production APK once. It retains
 the package name `ph.gov.calambacity.cdrrmd`, so EAS's existing Android signing
 credentials allow it to replace the earlier APK without clearing app data.
 

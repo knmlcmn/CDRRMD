@@ -10,6 +10,7 @@ import AccountScreen from './screens/AccountScreen';
 import WaterLevelAlert from './components/WaterLevelAlert';
 import { sendHeartbeat } from './services/rescuerService';
 import { subscribeToWaterLevelSensors } from './services/waterSensorMonitor';
+import { startStaggeredPolling } from '../utils/staggeredPolling';
 import type { ResponderRole, WaterLevelSensor } from './types';
 import { MODERATE_WATER_LEVEL_THRESHOLD } from '../utils/waterLevelHazard';
 import { scopeWaterLevelSensors } from './utils/sensorScope';
@@ -63,13 +64,13 @@ export default function RescuerPortal({ role, barangayName, onLogout, onAuthErro
       }
     }
     void heartbeat();
-    const timer = setInterval(() => void heartbeat(), 15000);
+    const stopHeartbeat = startStaggeredPolling(() => void heartbeat(), 15000);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void heartbeat();
     });
     return () => {
       active = false;
-      clearInterval(timer);
+      stopHeartbeat();
       subscription.remove();
     };
   }, [onAuthError]);

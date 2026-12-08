@@ -12,6 +12,7 @@ import { buildCalambaMapHtml } from '../utils/rescuerMapHtml';
 import { Card, DetailRow, EmptyState, ErrorMessage, PrimaryButton, RescuerScreen, rescuerColors } from '../components/RescuerScreen';
 import { acknowledgeAssignment, loadAssignments, loadWeeklyHistory, updateResponderLocation } from '../services/rescuerService';
 import type { Assignment, AssignmentHistory, Coordinate, ResponderRole } from '../types';
+import { startStaggeredPolling } from '../../utils/staggeredPolling';
 
 type Props = { role: ResponderRole; onAuthError: () => void };
 type RouteData = { routeCoordinates: Coordinate[]; distanceKm: number | null; etaMinutes: number | null };
@@ -91,8 +92,8 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(timer);
+    const stopPolling = startStaggeredPolling(() => void refresh(), 5000);
+    return stopPolling;
   }, [refresh]);
 
   useEffect(() => {

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       confirmation:
-        description: Type PUBLISH_RUNTIME_1_0_4 to authorize the OTA
+        description: Type PUBLISH_RUNTIME_1_0_5 to authorize the OTA
         required: true
         type: string
 concurrency:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   publish-update:
-    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'PUBLISH_RUNTIME_1_0_4'
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'PUBLISH_RUNTIME_1_0_5'
     runs-on: ubuntu-latest
     steps:
       - name: Check out main
@@ -48,9 +48,10 @@ jobs:
       - name: Validate user-app
         run: npx tsc --noEmit -p user-app/tsconfig.json
 
-      - name: Verify runtime 1.0.4 release identity
+      - name: Verify runtime 1.0.5 release identity
         working-directory: user-app
-        run: npm run verify:ota:v10
+        run: |
+          node -e "const app=require('./app.json').expo; if(app.version!=='1.0.5'||app.runtimeVersion?.policy!=='appVersion'||app.extra?.eas?.projectId!=='5bfee76a-32ab-4691-a88f-98236817fba8') process.exit(1)"
 
       - name: Configure Expo and EAS
         uses: expo/expo-github-action@v8
@@ -58,6 +59,6 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Publish approved runtime 1.0.4 update
+      - name: Publish approved runtime 1.0.5 update
         working-directory: user-app
-        run: npx eas-cli update --channel production-v10-performance --platform android --environment production --message "approved main ${GITHUB_SHA::7}" --non-interactive
+        run: npx eas-cli update --channel production --platform android --environment production --message "approved main ${GITHUB_SHA::7}" --non-interactive

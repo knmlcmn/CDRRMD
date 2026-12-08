@@ -31,6 +31,7 @@ import { getCityCurrentWeather } from '../services/weatherService';
 import { getWeatherVisualByCode } from '../utils/weatherVisual';
 import { useResponsiveLayout, WEB_DESKTOP_CONTENT_WIDTH } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
+import { startStaggeredPolling } from '../utils/staggeredPolling';
 import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
 
 type AlertItem = {
@@ -210,7 +211,10 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
   useEffect(() => {
     if (!isFocused) return undefined;
     load().catch(() => {});
-    const timer = setInterval(() => loadNotifications().catch(() => {}), 10_000);
+    const stopNotificationPolling = startStaggeredPolling(
+      () => loadNotifications().catch(() => {}),
+      10_000,
+    );
     const weatherTimer = setInterval(() => {
       const browserVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
       if (AppState.currentState === 'active' && browserVisible) refreshWeather().catch(() => {});
@@ -232,7 +236,7 @@ export default function HomeScreen({ barangayName = '' }: HomeScreenProps) {
       document.addEventListener('visibilitychange', refreshWhenVisible);
     }
     return () => {
-      clearInterval(timer);
+      stopNotificationPolling();
       clearInterval(weatherTimer);
       appStateSubscription.remove();
       unsubscribeNetwork();

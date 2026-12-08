@@ -6,6 +6,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { api } from '../services/api';
 import { isNetworkAvailable, subscribeToNetworkAvailability } from '../services/networkState';
+import { startStaggeredPolling } from '../utils/staggeredPolling';
 import {
   acknowledgeFloodEvent,
   type EventAcknowledgements,
@@ -289,7 +290,7 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
     }
 
     startLocationAlerts().catch(() => {});
-    const timer = setInterval(() => checkAlerts().catch(() => {
+    const stopPolling = startStaggeredPolling(() => checkAlerts().catch(() => {
       checkInFlightRef.current = false;
     }), 2_000);
     const appStateSubscription = AppState.addEventListener('change', (state) => {
@@ -310,7 +311,7 @@ export default function ResidentFloodAlert({ barangayName, onTestAccountRemoved,
     }
     return () => {
       active = false;
-      clearInterval(timer);
+      stopPolling();
       appStateSubscription.remove();
       unsubscribeNetwork();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
