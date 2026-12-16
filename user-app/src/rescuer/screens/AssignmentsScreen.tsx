@@ -123,16 +123,12 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
         if (!active) return;
         if (data.rerouted) setNotice(`Route updated to ${data.evacuationAreaName || 'the nearest available evacuation center'}.`);
         else if (data.routeTransitioned) setNotice(`Pickup zone validated. The route now leads to ${data.evacuationAreaName || 'the assigned evacuation center'}.`);
-        else if (data.routeArrival?.reason === 'inaccurate-fix' || data.routeArrival?.reason === 'stale-or-future-fix') {
+        else if (data.routeArrival?.reason === 'grossly-inaccurate-fix' || data.routeArrival?.reason === 'stale-or-future-fix') {
           setNotice('Automatic route transition is waiting for a fresh, usable GPS fix.');
-        } else if (data.routeArrival?.reason === 'inconsistent-fix') {
-          setNotice('Automatic route transition is waiting for consistent GPS fixes.');
-        } else if (data.routeArrival?.accepted && Number(data.routeArrival.consecutiveFixCount) > 0) {
-          setNotice(`Validating pickup-zone arrival (${data.routeArrival.consecutiveFixCount}/3 GPS fixes).`);
-        } else if (data.routeArrival?.reason === 'outside-confidence-adjusted-arrival-zone'
-          && Number(data.routeArrival.distanceMeters) <= 20) {
+        } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone'
+          && Number(data.routeArrival.distanceMeters) <= 25) {
           setNotice('The responder is nearby, but automatic rerouting is waiting for GPS uncertainty to narrow.');
-        } else if (data.routeArrival?.reason === 'outside-confidence-adjusted-arrival-zone') {
+        } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone') {
           setNotice('');
         }
         if (data.routeTransitioned && data.backupRequestId) {
@@ -470,7 +466,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
         <DetailRow label="Destination" value={routingToEvacuation ? selected.evacuation_area_name || 'Nearest available center' : 'Resident pinned location'} />
         <DetailRow label="Distance" value={route.distanceKm == null ? 'Calculating…' : `${route.distanceKm.toFixed(2)} km`} />
         <DetailRow label="ETA" value={route.etaMinutes == null ? 'Calculating…' : `${route.etaMinutes} minutes`} />
-        <Text style={styles.instructions}>{!selected.responder_acknowledged_at ? 'Review the route, then dispatch when ready.' : routingToEvacuation ? `The pickup zone was reached. Follow the route to ${selected.evacuation_area_name || 'the assigned evacuation center'}. Rescue and arrival still require the existing physical confirmations.` : 'Follow the route to the resident. The route continues automatically after three fresh, consistent fixes validate the 20-meter pickup zone.'}</Text>
+        <Text style={styles.instructions}>{!selected.responder_acknowledged_at ? 'Review the route, then dispatch when ready.' : routingToEvacuation ? `The pickup zone was reached. Follow the route to ${selected.evacuation_area_name || 'the assigned evacuation center'}. Rescue and arrival still require the existing physical confirmations.` : 'Follow the route to the resident. One fresh, usable GPS fix inside the bounded pickup zone switches the route automatically.'}</Text>
         {!selected.responder_acknowledged_at ? <PrimaryButton disabled={busy || !location} label={busy ? 'Dispatching…' : location ? 'Dispatch' : 'Waiting for GPS…'} onPress={() => void dispatch(selected)} /> : null}
       </Card> : null}
 

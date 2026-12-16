@@ -37,11 +37,19 @@ test('route transition refreshes assignment state without claiming physical pick
   assert.match(assignments, /Rescue and arrival still require the existing physical confirmations/);
 });
 
-test('strict arrival validation requests navigation-grade Android fixes without adding another poller', () => {
+test('arrival tracking reuses the existing watcher and poller without imposing multi-fix waiting', () => {
   assert.match(locationAccess, /timeInterval: 5000/);
   assert.match(locationAccess, /distanceInterval: 0/);
   assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.BestForNavigation/);
   assert.match(assignments, /setInterval\(\(\) => void updateLocation\(false\), 10000\)/);
   assert.match(assignments, /fresh, usable GPS fix/);
-  assert.match(assignments, /consecutiveFixCount\}\/3 GPS fixes/);
+  assert.match(assignments, /One fresh, usable GPS fix inside the bounded pickup zone/);
+  assert.doesNotMatch(assignments, /consecutiveFixCount\}\/3 GPS fixes/);
+});
+
+test('the original below-map records reuse the lightweight summary and existing refresh', () => {
+  assert.match(rescueRequest, /api\.get\('\/reports\/rescue-summary', \{ params: \{ limit: 6 \} \}\)/);
+  assert.match(rescueRequest, /Recent Rescue Requests/);
+  assert.match(rescueRequest, /recentRescueRecords\.map/);
+  assert.match(rescueRequest, /await loadRecentRescueRecords\(\)/);
 });

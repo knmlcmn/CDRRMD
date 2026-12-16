@@ -731,10 +731,16 @@ async function getRescueSummary(req, res) {
     return res.status(403).json({ message: 'Resident account access required.' });
   }
 
-  const reportId = Number(req.query?.reportId);
-  if (!Number.isSafeInteger(reportId) || reportId <= 0) {
+  const rawReportId = req.query?.reportId;
+  const listMode = rawReportId === undefined || rawReportId === null || rawReportId === '';
+  const reportId = listMode ? null : Number(rawReportId);
+  if (!listMode && (!Number.isSafeInteger(reportId) || reportId <= 0)) {
     return res.status(400).json({ message: 'A valid rescue report is required.' });
   }
+  const requestedLimit = Number(req.query?.limit);
+  const limit = listMode && Number.isSafeInteger(requestedLimit)
+    ? Math.min(6, Math.max(1, requestedLimit))
+    : 1;
 
   const result = await pool.query(
     `SELECT
@@ -772,9 +778,11 @@ async function getRescueSummary(req, res) {
        LIMIT 1
      ) dispatch ON TRUE
      LEFT JOIN users responder ON responder.id = dispatch.assigned_rescuer_id
-     WHERE r.id = $1 AND r.reported_by = $2 AND r.report_type = 'rescue'
-     LIMIT 1`,
-    [reportId, userId],
+     WHERE ($1::bigint IS NULL OR r.id = $1)
+       AND r.reported_by = $2 AND r.report_type = 'rescue'
+     ORDER BY r.created_at DESC, r.id DESC
+     LIMIT $3`,
+    [reportId, userId, limit],
   );
 
   return res.json(result.rows);

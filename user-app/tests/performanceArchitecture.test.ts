@@ -45,14 +45,14 @@ test('rescuer fullscreen mode excludes embedded and assignment-preview WebViews'
 
 test('rescue submission revalidates location, barangay, capacity, and road route', () => {
   assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(userLocation\)/);
-  assert.match(rescueSource, /handleSubmitRescue[\s\S]*assignAuthBarangayFromLocation/);
+  assert.match(rescueSource, /handleSubmitRescue[\s\S]*resolveRoutingBarangay\(authoritativeLocation\)/);
   assert.match(rescueSource, /loadEvacuationAreas\(true, authoritativeBarangay, undefined, true\)/);
   assert.match(rescueSource, /verifiedRoute = await fetchRoadRoute/);
 });
 
 test('route preview overlaps independent work and only reuses a strict valid fix', () => {
-  assert.match(rescueSource, /const sessionPromise = loadSession\(\);[\s\S]*const areasPromise = loadEvacuationAreas\(false, '', controller\.signal, true\);[\s\S]*const locationPromise = canReuseRescuePreviewLocation\(userLocation\)/);
-  assert.match(rescueSource, /Promise\.all\(\[loadBarangay\(\), areasPromise\]\)/);
+  assert.match(rescueSource, /const areasPromise = loadEvacuationAreas\(false, '', controller\.signal, true\);[\s\S]*const locationPromise = canReuseRescuePreviewLocation\(userLocation\)/);
+  assert.match(rescueSource, /Promise\.all\(\[[\s\S]*resolveRoutingBarangay\(authoritativeLocation\),[\s\S]*areasPromise/);
   assert.match(rescueSource, /Preliminary center — verifying live capacity and road access/);
 });
 
@@ -60,4 +60,11 @@ test('notification rescue routing uses the reset one-person party size immediate
   assert.match(rescueSource, /void beginRescueRequest\(1\)/);
   assert.match(rescueSource, /const routingPartySize =/);
   assert.match(rescueSource, /resolveBestRoadPlan\(authoritativeLocation, latestAreas, reportBarangay, routingPartySize/);
+});
+
+test('Test Mode resolves an outside location through the nearest-jurisdiction preview without another request', () => {
+  assert.match(rescueSource, /if \(testModeEnabled\) \{[\s\S]*api\.post\('\/reports\/routing-preview'/);
+  assert.match(rescueSource, /testModeEnabled: true/);
+  assert.match(rescueSource, /return assignAuthBarangayFromLocation/);
+  assert.doesNotMatch(rescueSource, /authoritativeBarangay = rescueBarangay/);
 });

@@ -1602,6 +1602,18 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
   }, []);
 
+  const resolveRoutingBarangay = useCallback(async (location: Coordinate) => {
+    if (testModeEnabled) {
+      return api.post('/reports/routing-preview', {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        testModeEnabled: true,
+      }).then((response) => String(response.data?.handlingBarangay || '').trim()).catch(() => '');
+    }
+    return assignAuthBarangayFromLocation(location.latitude, location.longitude)
+      .then((response) => String(response.data?.barangayName || '').trim()).catch(() => '');
+  }, [testModeEnabled]);
+
   const beginRescueRequest = useCallback(async (partySizeOverride?: number) => {
     if (!userLocation) {
       return;
@@ -1641,7 +1653,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     } else {
       endPerformanceStage(feedbackMarker);
     }
-    const sessionPromise = loadSession();
     const areasMarker = beginPerformanceStage('center-api-authoritative');
     const areasPromise = loadEvacuationAreas(false, '', controller.signal, true);
     const locationPromise = canReuseRescuePreviewLocation(userLocation)
@@ -1667,24 +1678,15 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     const authoritativeLocation = locationResult.location;
     setUserLocation(authoritativeLocation);
 
-    const loadBarangay = () => assignAuthBarangayFromLocation(
-        authoritativeLocation.latitude,
-        authoritativeLocation.longitude,
-      ).then((response) => String(response.data?.barangayName || '').trim()).catch(() => '');
     const barangayMarker = beginPerformanceStage('barangay-jurisdiction');
-    const [resolvedBarangay, latestAreas] = await Promise.all([loadBarangay(), areasPromise]);
-    let reportBarangay = resolvedBarangay;
+    const [resolvedBarangay, latestAreas] = await Promise.all([
+      resolveRoutingBarangay(authoritativeLocation),
+      areasPromise,
+    ]);
+    const reportBarangay = resolvedBarangay;
     endPerformanceStage(barangayMarker, { success: Boolean(reportBarangay) });
     endPerformanceStage(areasMarker, { success: latestAreas.length > 0, candidateCount: latestAreas.length });
     if (!isCurrent()) return;
-    if (!reportBarangay) {
-      // Test mode can use its configured session barangay; production must use
-      // the exact barangay that contains the submitted location.
-      if (testModeEnabled) {
-        const session = await sessionPromise;
-        reportBarangay = String(session?.user?.barangayName || '').trim();
-      }
-    }
     if (!reportBarangay) {
       setPreliminaryArea(null);
       showNotice(
@@ -1740,7 +1742,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     } finally {
       if (isCurrent()) setRoutingRecommendation(false);
     }
-  }, [evacuationAreas, loadEvacuationAreas, peopleCount, profileBarangay, showNotice, testModeEnabled, userLocation]);
+  }, [evacuationAreas, loadEvacuationAreas, peopleCount, profileBarangay, resolveRoutingBarangay, showNotice, testModeEnabled, userLocation]);
 
   useEffect(() => () => {
     recommendationAbortRef.current?.abort();
@@ -2010,11 +2012,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         return;
       }
       const authoritativeLocation = locationResult.location;
-      let authoritativeBarangay = await assignAuthBarangayFromLocation(
-        authoritativeLocation.latitude,
-        authoritativeLocation.longitude,
-      ).then((response) => String(response.data?.barangayName || '').trim()).catch(() => '');
-      if (!authoritativeBarangay && testModeEnabled) authoritativeBarangay = rescueBarangay;
+      const authoritativeBarangay = await resolveRoutingBarangay(authoritativeLocation);
       if (!authoritativeBarangay) {
         showNotice('Barangay unavailable', 'Your current barangay could not be verified. Refresh your location and try again.');
         return;

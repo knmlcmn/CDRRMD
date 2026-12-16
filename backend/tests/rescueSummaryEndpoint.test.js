@@ -64,10 +64,35 @@ test('authenticated resident receives one lightweight owned rescue summary', asy
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body, [row]);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].params, [41, 7]);
+  assert.deepEqual(calls[0].params, [41, 7, 1]);
   assert.match(calls[0].sql, /r\.reported_by = \$2/);
   assert.match(calls[0].sql, /r\.report_type = 'rescue'/);
   assert.match(calls[0].sql, /responder\.location_updated_at >= NOW\(\) - INTERVAL '45 seconds'/);
+  assert.doesNotMatch(calls[0].sql, /image_base64/);
+});
+
+test('lightweight list mode restores the existing below-map rescue records', async () => {
+  const calls = [];
+  const rows = [
+    { id: 42, report_code: 'RPT-2026-000042', status: 'accepted' },
+    { id: 41, report_code: 'RPT-2026-000041', status: 'pending' },
+  ];
+  const controller = loadController(async (sql, params) => {
+    calls.push({ sql, params });
+    return { rows };
+  });
+  const res = responseRecorder();
+
+  await controller.getRescueSummary({
+    user: { userId: 7, role: 'user' },
+    query: { limit: '6' },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, rows);
+  assert.deepEqual(calls[0].params, [null, 7, 6]);
+  assert.match(calls[0].sql, /\(\$1::bigint IS NULL OR r\.id = \$1\)/);
+  assert.match(calls[0].sql, /ORDER BY r\.created_at DESC, r\.id DESC/);
   assert.doesNotMatch(calls[0].sql, /image_base64/);
 });
 
