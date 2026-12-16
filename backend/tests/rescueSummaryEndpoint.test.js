@@ -67,6 +67,7 @@ test('authenticated resident receives one lightweight owned rescue summary', asy
   assert.deepEqual(calls[0].params, [41, 7, 1]);
   assert.match(calls[0].sql, /r\.reported_by = \$2/);
   assert.match(calls[0].sql, /r\.report_type = 'rescue'/);
+  assert.match(calls[0].sql, /r\.report_type,/);
   assert.match(calls[0].sql, /responder\.location_updated_at >= NOW\(\) - INTERVAL '45 seconds'/);
   assert.doesNotMatch(calls[0].sql, /image_base64/);
 });
@@ -93,6 +94,7 @@ test('lightweight list mode restores the existing below-map rescue records', asy
   assert.deepEqual(calls[0].params, [null, 7, 6]);
   assert.match(calls[0].sql, /\(\$1::bigint IS NULL OR r\.id = \$1\)/);
   assert.match(calls[0].sql, /ORDER BY r\.created_at DESC, r\.id DESC/);
+  assert.match(calls[0].sql, /r\.report_type,/);
   assert.doesNotMatch(calls[0].sql, /image_base64/);
 });
 

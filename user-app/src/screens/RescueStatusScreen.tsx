@@ -456,6 +456,13 @@ export default function RescueStatusScreen() {
           <Text style={st.label}>{Platform.OS === 'web' ? 'Rescue team' : 'Assigned Team'}</Text>
           <Text style={st.value}>{report?.assigned_team || (Platform.OS === 'web' ? 'Waiting for a team to be assigned' : 'Waiting assignment')}</Text>
 
+          {report?.rescuer_name ? (
+            <>
+              <Text style={st.label}>{Platform.OS === 'web' ? 'Assigned responder' : 'Responder'}</Text>
+              <Text style={st.value}>{report.rescuer_name}</Text>
+            </>
+          ) : null}
+
           {showLiveResponseDetails ? (
             <>
               <Text style={st.label}>{Platform.OS === 'web' ? 'Rescue team location' : 'Responder Tracking'}</Text>

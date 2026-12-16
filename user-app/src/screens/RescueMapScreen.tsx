@@ -68,6 +68,8 @@ type RescueRecord = {
   longitude?: number | null;
   assigned_team?: string | null;
   decline_explanation?: string | null;
+  rescuer_name?: string | null;
+  responder_acknowledged_at?: string | null;
 };
 
 type UserMapLayerVisibility = {
@@ -1505,6 +1507,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   });
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const recordSyncInFlightRef = useRef(false);
+  const autoOpenedTrackerReportIdsRef = useRef(new Set<number>());
   const evacuationLoadsInFlightRef = useRef(new Map<string, Promise<EvacuationArea[]>>());
   const recommendationGenerationRef = useRef(0);
   const recommendationAbortRef = useRef<AbortController | null>(null);
@@ -1771,7 +1774,10 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       const rows = await api.get('/reports/rescue-summary', { params: { limit: 6 } })
         .then((res) => (Array.isArray(res.data) ? res.data : []));
       const rescueRows = rows
-        .filter((item: any) => String(item?.report_type || '').toLowerCase() === 'rescue')
+        // This endpoint is server-scoped to owned rescue reports. Accept the
+        // legacy lightweight shape during rolling deploys, while still
+        // rejecting any explicitly mislabeled row.
+        .filter((item: any) => item?.report_type == null || String(item.report_type).toLowerCase() === 'rescue')
         .slice(0, 6)
         .map((item: any) => ({
           id: Number(item.id),
@@ -1783,6 +1789,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           longitude: Number.isFinite(Number(item.longitude)) ? Number(item.longitude) : null,
           assigned_team: item.assigned_team || null,
           decline_explanation: item.decline_explanation || null,
+          rescuer_name: item.rescuer_name || null,
+          responder_acknowledged_at: item.responder_acknowledged_at || null,
         }));
 
       setRecentRescueRecords((current) => keepIfEqual(current, rescueRows));
@@ -1818,6 +1826,22 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     });
   }, [loadEvacuationAreas, loadRecentRescueRecords]);
 
+  const hasOpenRescueRequest = recentRescueRecords.some(
+    (record) => record.status === 'Pending' || record.status === 'Accepted' || record.status === 'In Progress',
+  );
+  const assignedActiveRescue = recentRescueRecords.find(
+    (record) => (record.status === 'Accepted' || record.status === 'In Progress')
+      && Boolean(record.assigned_team || record.rescuer_name || record.responder_acknowledged_at),
+  ) ?? null;
+
+  useEffect(() => {
+    if (!isScreenFocused || !assignedActiveRescue) return;
+    if (autoOpenedTrackerReportIdsRef.current.has(assignedActiveRescue.id)) return;
+
+    autoOpenedTrackerReportIdsRef.current.add(assignedActiveRescue.id);
+    navigation.navigate('Rescue Status', { reportId: assignedActiveRescue.id });
+  }, [assignedActiveRescue, isScreenFocused, navigation]);
+
   useFocusEffect(
     useCallback(() => {
       const refresh = () => {
@@ -1827,7 +1851,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       };
       refresh();
 
-      const refreshIntervalMs = requestStarted ? 4_000 : 30_000;
+      const refreshIntervalMs = requestStarted ? 4_000 : hasOpenRescueRequest ? 4_000 : 30_000;
       const timer = setInterval(refresh, refreshIntervalMs);
       const unsubscribeNetwork = subscribeToNetworkAvailability((available) => {
         if (available) refresh();
@@ -1837,7 +1861,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         clearInterval(timer);
         unsubscribeNetwork();
       };
-    }, [loadEvacuationAreas, loadRecentRescueRecords, requestStarted, rescueBarangay]),
+    }, [hasOpenRescueRequest, loadEvacuationAreas, loadRecentRescueRecords, requestStarted, rescueBarangay]),
   );
 
   const selectedArea = useMemo(

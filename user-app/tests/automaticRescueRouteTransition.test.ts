@@ -9,6 +9,7 @@ const assignments = fs.readFileSync(path.join(root, 'src/rescuer/screens/Assignm
 const service = fs.readFileSync(path.join(root, 'src/rescuer/services/rescuerService.ts'), 'utf8');
 const residentStatus = fs.readFileSync(path.join(root, 'src/screens/RescueStatusScreen.tsx'), 'utf8');
 const rescueRequest = fs.readFileSync(path.join(root, 'src/screens/RescueMapScreen.tsx'), 'utf8');
+const trackerMapRuntime = fs.readFileSync(path.join(root, 'src/utils/calambaMapHtml.ts'), 'utf8');
 const locationAccess = fs.readFileSync(path.join(root, 'src/services/locationAccess.ts'), 'utf8');
 const canonicalResponderMap = fs.readFileSync(path.join(root, '../admin-web/src/utils/calambaMapHtml.ts'), 'utf8');
 
@@ -29,6 +30,7 @@ test('persisted route phase selects the evacuation center and changes the OSRM r
   assert.match(residentStatus, /normalized\.route_to_evacuation_at \|\| normalized\.picked_up_at/);
   assert.match(residentStatus, /fetchRoadRoute\([\s\S]*responderPoint,[\s\S]*routeDestination/);
   assert.match(residentStatus, /incidentLocation: routingToEvacuation \? null : incidentLocation/);
+  assert.match(residentStatus, /report\.rescuer_name/);
 });
 
 test('route transition refreshes assignment state without claiming physical pickup', () => {
@@ -49,7 +51,24 @@ test('arrival tracking reuses the existing watcher and poller without imposing m
 
 test('the original below-map records reuse the lightweight summary and existing refresh', () => {
   assert.match(rescueRequest, /api\.get\('\/reports\/rescue-summary', \{ params: \{ limit: 6 \} \}\)/);
+  assert.match(rescueRequest, /item\?\.report_type == null \|\| String\(item\.report_type\)\.toLowerCase\(\) === 'rescue'/);
   assert.match(rescueRequest, /Recent Rescue Requests/);
   assert.match(rescueRequest, /recentRescueRecords\.map/);
   assert.match(rescueRequest, /await loadRecentRescueRecords\(\)/);
+  assert.match(rescueRequest, /item\.responder_acknowledged_at \|\| null/);
+  assert.match(rescueRequest, /requestStarted \? 4_000 : hasOpenRescueRequest \? 4_000 : 30_000/);
+});
+
+test('an assigned active rescue automatically opens the original live tracker once', () => {
+  assert.match(rescueRequest, /record\.status === 'Accepted' \|\| record\.status === 'In Progress'/);
+  assert.match(rescueRequest, /record\.assigned_team \|\| record\.rescuer_name \|\| record\.responder_acknowledged_at/);
+  assert.match(rescueRequest, /autoOpenedTrackerReportIdsRef\.current\.add\(assignedActiveRescue\.id\)/);
+  assert.match(rescueRequest, /navigation\.navigate\('Rescue Status', \{ reportId: assignedActiveRescue\.id \}\)/);
+});
+
+test('resident tracker map runtime reaches its update listener and route renderer', () => {
+  assert.match(trackerMapRuntime, /payload\.residentFriendlyLabels \? 'People currently there: '/);
+  assert.doesNotMatch(trackerMapRuntime, /\(residentFriendlyLabels \? 'People currently there:'/);
+  assert.match(trackerMapRuntime, /data\.type === 'rescue-map-update'/);
+  assert.match(trackerMapRuntime, /renderRescueRoute\(false\)/);
 });

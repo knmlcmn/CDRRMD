@@ -27,7 +27,8 @@ test('Request Rescue uses the lightweight resident rescue summary and network-aw
   assert.doesNotMatch(rescueSource, /api\.get\('\/reports\/mine'/);
   assert.match(rescueSource, /subscribeToNetworkAvailability/);
   assert.match(rescueSource, /if \(!isNetworkAvailable\(\)\) return/);
-  assert.match(rescueSource, /requestStarted \? 4_000 : 30_000/);
+  assert.match(rescueSource, /requestStarted \? 4_000 : hasOpenRescueRequest \? 4_000 : 30_000/);
+  assert.match(rescueSource, /autoOpenedTrackerReportIdsRef/);
 });
 
 test('rescuer routing is controlled, cancellable, and preserves a valid route while refreshing', () => {

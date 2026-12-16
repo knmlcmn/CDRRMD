@@ -746,6 +746,7 @@ async function getRescueSummary(req, res) {
     `SELECT
       r.id,
       r.report_code,
+      r.report_type,
       r.status,
       r.latitude,
       r.longitude,

@@ -1404,7 +1404,7 @@ export function buildCalambaMapHtml(
               '<strong>' + area.name + '</strong><br/>' +
               area.barangay + '<br/>' +
               'Capacity: ' + area.capacity + '<br/>' +
-              (residentFriendlyLabels ? 'People currently there: ' : 'Evacuees: ') + area.evacuees + '<br/>' +
+              (payload.residentFriendlyLabels ? 'People currently there: ' : 'Evacuees: ') + area.evacuees + '<br/>' +
               'Status: ' + (area.evacuation_status === 'full' ? 'Full' : (area.evacuation_status === 'nearly_full' ? 'Nearly Full' : 'Available'))
             );
         });
