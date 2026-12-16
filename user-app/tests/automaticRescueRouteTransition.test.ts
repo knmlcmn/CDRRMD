@@ -10,6 +10,7 @@ const service = fs.readFileSync(path.join(root, 'src/rescuer/services/rescuerSer
 const residentStatus = fs.readFileSync(path.join(root, 'src/screens/RescueStatusScreen.tsx'), 'utf8');
 const rescueRequest = fs.readFileSync(path.join(root, 'src/screens/RescueMapScreen.tsx'), 'utf8');
 const locationAccess = fs.readFileSync(path.join(root, 'src/services/locationAccess.ts'), 'utf8');
+const canonicalResponderMap = fs.readFileSync(path.join(root, '../admin-web/src/utils/calambaMapHtml.ts'), 'utf8');
 
 test('web and Android submit GPS quality metadata used by arrival validation', () => {
   assert.match(service, /accuracyMeters: location\.accuracyMeters/);
@@ -23,8 +24,11 @@ test('persisted route phase selects the evacuation center and changes the OSRM r
   assert.match(assignments, /selected\.route_to_evacuation_at \|\| selected\.picked_up_at/);
   assert.match(assignments, /fetchRoadRoute\(location, destination/);
   assert.match(assignments, /routingToEvacuation,/);
+  assert.match(canonicalResponderMap, /var navigatingToEvacuation = pickedUp \|\| routingToEvacuation/);
+  assert.match(canonicalResponderMap, /payload\.routingToEvacuation = nextRoutingToEvacuation/);
   assert.match(residentStatus, /normalized\.route_to_evacuation_at \|\| normalized\.picked_up_at/);
   assert.match(residentStatus, /fetchRoadRoute\([\s\S]*responderPoint,[\s\S]*routeDestination/);
+  assert.match(residentStatus, /incidentLocation: routingToEvacuation \? null : incidentLocation/);
 });
 
 test('route transition refreshes assignment state without claiming physical pickup', () => {
@@ -38,6 +42,6 @@ test('strict arrival validation requests navigation-grade Android fixes without 
   assert.match(locationAccess, /distanceInterval: 0/);
   assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.BestForNavigation/);
   assert.match(assignments, /setInterval\(\(\) => void updateLocation\(false\), 10000\)/);
-  assert.match(assignments, /fresh GPS fix with 10-meter accuracy or better/);
+  assert.match(assignments, /fresh, usable GPS fix/);
   assert.match(assignments, /consecutiveFixCount\}\/3 GPS fixes/);
 });

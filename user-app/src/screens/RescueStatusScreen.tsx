@@ -277,6 +277,7 @@ export default function RescueStatusScreen() {
 
   const statusLabel = useMemo(() => {
     if (status === 'accepted') {
+      if (routingToEvacuation) return 'Traveling to the evacuation center';
       if (Platform.OS === 'web') return report?.responder_acknowledged_at ? 'Rescue team is on the way' : 'A rescue team has been assigned';
       return report?.assigned_team && !report?.responder_acknowledged_at ? 'Awaiting Responder Acknowledgment' : 'Responder En Route';
     }
@@ -290,7 +291,7 @@ export default function RescueStatusScreen() {
       return Platform.OS === 'web' ? 'Request could not be accepted' : 'Declined';
     }
     return Platform.OS === 'web' ? 'Request sent — waiting for review' : 'Pending Validation';
-  }, [report?.assigned_team, report?.picked_up_at, report?.responder_acknowledged_at, status]);
+  }, [report?.assigned_team, report?.picked_up_at, report?.responder_acknowledged_at, routingToEvacuation, status]);
 
   const reportCode = report?.report_code || (report ? `RPT-${String(report.id).padStart(6, '0')}` : '-');
   const responderLocation = useMemo(() => (
@@ -337,7 +338,7 @@ export default function RescueStatusScreen() {
     trackerEvacuationAreas,
     responderLocation,
     routeCoordinates,
-    report?.picked_up_at ? null : incidentLocation,
+    routingToEvacuation ? null : incidentLocation,
     reportCode,
     [],
     `${apiBaseUrl}/flood-risk/calamba/barangays`,
@@ -361,7 +362,7 @@ export default function RescueStatusScreen() {
     designatedEvacuationAreaId: report?.evacuation_area_id ?? null,
     responderLocation,
     routeCoordinates,
-    incidentLocation: report?.picked_up_at ? null : incidentLocation,
+    incidentLocation: routingToEvacuation ? null : incidentLocation,
     selectedReportCode: reportCode,
     responderLabel: Platform.OS === 'web'
       ? report?.dispatch_type === 'cddrmd_backup' ? 'CDRRMD rescue team location' : 'Barangay rescue team location'

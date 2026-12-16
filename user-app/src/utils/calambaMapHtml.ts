@@ -1331,7 +1331,7 @@ export function buildCalambaMapHtml(
 
       function renderRescueRoute(extendInitialBounds) {
         responderRouteLayer.clearLayers();
-        if (!payload.pickedUp && payload.incidentLocation && inCalamba(Number(payload.incidentLocation.latitude), Number(payload.incidentLocation.longitude))) {
+        if (!payload.pickedUp && !payload.routingToEvacuation && payload.incidentLocation && inCalamba(Number(payload.incidentLocation.latitude), Number(payload.incidentLocation.longitude))) {
           if (extendInitialBounds) fitBounds.extend([payload.incidentLocation.latitude, payload.incidentLocation.longitude]);
           L.marker([payload.incidentLocation.latitude, payload.incidentLocation.longitude], { icon: residentPinIcon, zIndexOffset: 1000 })
             .addTo(responderRouteLayer).bindPopup('<strong>' + (payload.residentFriendlyLabels ? 'Your rescue location' : 'Resident location') + '</strong><br/>' + (payload.selectedReportCode || 'Rescue report'));
@@ -1355,6 +1355,8 @@ export function buildCalambaMapHtml(
           L.marker([payload.responderLocation.latitude, payload.responderLocation.longitude], { icon: responderIcon, zIndexOffset: 1100 })
             .addTo(responderRouteLayer).bindPopup(payload.pickedUp
             ? '<strong>' + (payload.residentFriendlyLabels ? 'You and the rescue team' : 'Responder and resident together') + '</strong><br/>Traveling to the evacuation center'
+            : payload.routingToEvacuation
+            ? '<strong>' + String(payload.responderLabel || 'Assigned responder').replace(/[&<>"']/g, function(char) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]; }) + '</strong><br/>Pickup zone validated; route to the evacuation center is active'
             : '<strong>' + String(payload.responderLabel || 'Closest responder base').replace(/[&<>"']/g, function(char) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]; }) + '</strong>');
         }
         if (payload.userLocation && Number.isFinite(Number(payload.userLocation.latitude)) && Number.isFinite(Number(payload.userLocation.longitude))) {

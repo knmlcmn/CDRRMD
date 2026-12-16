@@ -124,15 +124,15 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
         if (data.rerouted) setNotice(`Route updated to ${data.evacuationAreaName || 'the nearest available evacuation center'}.`);
         else if (data.routeTransitioned) setNotice(`Pickup zone validated. The route now leads to ${data.evacuationAreaName || 'the assigned evacuation center'}.`);
         else if (data.routeArrival?.reason === 'inaccurate-fix' || data.routeArrival?.reason === 'stale-or-future-fix') {
-          setNotice('Automatic route transition is waiting for a fresh GPS fix with 10-meter accuracy or better.');
+          setNotice('Automatic route transition is waiting for a fresh, usable GPS fix.');
         } else if (data.routeArrival?.reason === 'inconsistent-fix') {
           setNotice('Automatic route transition is waiting for consistent GPS fixes.');
         } else if (data.routeArrival?.accepted && Number(data.routeArrival.consecutiveFixCount) > 0) {
           setNotice(`Validating pickup-zone arrival (${data.routeArrival.consecutiveFixCount}/3 GPS fixes).`);
-        } else if (data.routeArrival?.reason === 'outside-uncertainty-adjusted-arrival-zone'
+        } else if (data.routeArrival?.reason === 'outside-confidence-adjusted-arrival-zone'
           && Number(data.routeArrival.distanceMeters) <= 20) {
           setNotice('The responder is nearby, but automatic rerouting is waiting for GPS uncertainty to narrow.');
-        } else if (data.routeArrival?.reason === 'outside-uncertainty-adjusted-arrival-zone') {
+        } else if (data.routeArrival?.reason === 'outside-confidence-adjusted-arrival-zone') {
           setNotice('');
         }
         if (data.routeTransitioned && data.backupRequestId) {
@@ -318,6 +318,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     selectedReportCode: selected?.report_code || null,
     incidentPoints,
     pickedUp: Boolean(selected?.picked_up_at),
+    routingToEvacuation,
     responderHeading: null,
     responderKind: role === 'barangay_rescuer' ? 'barangay' : 'cddrmd',
     routeDestination: routingToEvacuation ? destination : null,

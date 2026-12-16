@@ -26,6 +26,7 @@ export type MapBehavior = {
   forecastTimelinePosition?: 'center' | 'bottom-right';
   showRecenterControl?: boolean;
   pickedUp?: boolean;
+  routingToEvacuation?: boolean;
   jurisdictionBarangayName?: string;
   headingUpOnRecenter?: boolean;
   sensorRefreshIntervalMs?: number;
@@ -2464,7 +2465,9 @@ export function buildCalambaMapHtml(
 
       function renderResponderRoute(extendInitialBounds) {
         var pickedUp = Boolean(payload.pickedUp || (payload.mapBehavior && payload.mapBehavior.pickedUp));
-        if (!pickedUp && payload.incidentLocation && inCalamba(Number(payload.incidentLocation.latitude), Number(payload.incidentLocation.longitude))) {
+        var routingToEvacuation = Boolean(payload.routingToEvacuation || (payload.mapBehavior && payload.mapBehavior.routingToEvacuation));
+        var navigatingToEvacuation = pickedUp || routingToEvacuation;
+        if (!navigatingToEvacuation && payload.incidentLocation && inCalamba(Number(payload.incidentLocation.latitude), Number(payload.incidentLocation.longitude))) {
           if (extendInitialBounds) fitBounds.extend([payload.incidentLocation.latitude, payload.incidentLocation.longitude]);
           var residentPopup = '<strong>Resident location</strong><br/>' + (payload.selectedReportCode || 'Rescue report');
           if (!residentRouteMarker) {
@@ -2478,7 +2481,7 @@ export function buildCalambaMapHtml(
           responderRouteLayer.removeLayer(residentRouteMarker);
           residentRouteMarker = null;
         }
-        if (pickedUp && payload.routeDestination && inCalamba(Number(payload.routeDestination.latitude), Number(payload.routeDestination.longitude))) {
+        if (navigatingToEvacuation && payload.routeDestination && inCalamba(Number(payload.routeDestination.latitude), Number(payload.routeDestination.longitude))) {
           if (extendInitialBounds) fitBounds.extend([payload.routeDestination.latitude, payload.routeDestination.longitude]);
           var destinationPopup = '<strong>Destination evacuation center</strong><br/>' + escapeHtml(payload.evacuationAreaName || 'Assigned evacuation center');
           if (!destinationRouteMarker) {
@@ -2514,8 +2517,10 @@ export function buildCalambaMapHtml(
             : mapPersonIcon(responderIconName, responderColor, 24);
           var responderPopup = pickedUp
             ? '<strong>Responder and resident together</strong><br/>En route to the evacuation center'
+            : routingToEvacuation
+            ? '<strong>' + escapeHtml(payload.responderLabel || 'Assigned responder') + '</strong><br/>Pickup zone validated; route to the evacuation center is active'
             : '<strong>' + escapeHtml(payload.responderLabel || 'Closest responder base') + '</strong>';
-          var responderIconKey = String(responderKind || 'default') + ':' + String(pickedUp);
+          var responderIconKey = String(responderKind || 'default') + ':' + String(pickedUp) + ':' + String(routingToEvacuation);
           if (!responderRouteMarker) {
             responderRouteMarker = L.marker([payload.responderLocation.latitude, payload.responderLocation.longitude], { icon: responderIcon, zIndexOffset: 1100 })
               .addTo(responderRouteLayer).bindPopup(responderPopup);
@@ -2801,9 +2806,11 @@ export function buildCalambaMapHtml(
           var nextSelectedReportCode = data.selectedReportCode || null;
           var nextSelectedResponderId = data.selectedResponderId || null;
           var nextPickedUp = Boolean(data.pickedUp);
+          var nextRoutingToEvacuation = Boolean(data.routingToEvacuation);
           var incidentsChanged = JSON.stringify(nextIncidentPoints) !== JSON.stringify(payload.incidentPoints || [])
             || nextSelectedReportCode !== payload.selectedReportCode
-            || nextPickedUp !== Boolean(payload.pickedUp);
+            || nextPickedUp !== Boolean(payload.pickedUp)
+            || nextRoutingToEvacuation !== Boolean(payload.routingToEvacuation);
           var respondersChanged = JSON.stringify(nextResponderPoints) !== JSON.stringify(payload.responderPoints || [])
             || nextSelectedResponderId !== payload.selectedResponderId;
           payload.responderLocation = data.responderLocation || null;
@@ -2814,6 +2821,7 @@ export function buildCalambaMapHtml(
           payload.responderPoints = nextResponderPoints;
           payload.selectedResponderId = nextSelectedResponderId;
           payload.pickedUp = nextPickedUp;
+          payload.routingToEvacuation = nextRoutingToEvacuation;
           payload.routeDestination = data.routeDestination || null;
           payload.evacuationAreaName = data.evacuationAreaName || null;
           if (data.responderKind) payload.mapBehavior.responderKind = data.responderKind;

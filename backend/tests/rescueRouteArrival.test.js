@@ -7,9 +7,11 @@ const {
   ARRIVAL_RADIUS_METERS,
   MAX_ACCURACY_METERS,
   MAX_OBSERVATION_AGE_MS,
+  MAX_SAMPLE_SEQUENCE_GAP_MS,
   MIN_EFFECTIVE_ARRIVAL_RADIUS_METERS,
   REQUIRED_CONSECUTIVE_FIXES,
   RESIDENT_ACCURACY_PENALTY_CAP_METERS,
+  UNCERTAINTY_RADIUS_WEIGHT,
   evaluateRouteArrival,
 } = require('../src/services/rescueRouteArrivalService');
 
@@ -25,15 +27,17 @@ const trusted = {
   longitude: 121.1,
 };
 
-test('bounded RSS heuristic calculates and enforces exact adaptive-radius boundaries', () => {
+test('bounded confidence heuristic calculates and enforces exact adaptive-radius boundaries', () => {
   assert.equal(ARRIVAL_RADIUS_METERS, 20);
-  assert.equal(MAX_ACCURACY_METERS, 10);
-  assert.equal(MAX_OBSERVATION_AGE_MS, 10_000);
-  assert.equal(MIN_EFFECTIVE_ARRIVAL_RADIUS_METERS, 10);
-  assert.equal(RESIDENT_ACCURACY_PENALTY_CAP_METERS, 10);
+  assert.equal(MAX_ACCURACY_METERS, 30);
+  assert.equal(MAX_OBSERVATION_AGE_MS, 20_000);
+  assert.equal(MAX_SAMPLE_SEQUENCE_GAP_MS, 30_000);
+  assert.equal(MIN_EFFECTIVE_ARRIVAL_RADIUS_METERS, 8);
+  assert.equal(RESIDENT_ACCURACY_PENALTY_CAP_METERS, 30);
+  assert.equal(UNCERTAINTY_RADIUS_WEIGHT, 0.35);
   assert.equal(REQUIRED_CONSECUTIVE_FIXES, 3);
 
-  const lowUncertaintyRadius = 20 - Math.hypot(2, 2);
+  const lowUncertaintyRadius = 20 - Math.hypot(2, 2) * UNCERTAINTY_RADIUS_WEIGHT;
   const boundary = evaluateRouteArrival({
     ...trusted,
     accuracyMeters: 2,
@@ -58,28 +62,33 @@ test('bounded RSS heuristic calculates and enforces exact adaptive-radius bounda
 });
 
 test('high or unavailable resident uncertainty is capped and cannot permanently block coincident fixes', () => {
-  const highUncertainty = evaluateRouteArrival({ ...trusted, accuracyMeters: 10, residentAccuracyMeters: 100, distanceMeters: 10 });
-  assert.equal(highUncertainty.residentPenaltyMeters, 10);
-  assert.equal(highUncertainty.effectiveArrivalRadiusMeters, 10);
+  const highUncertainty = evaluateRouteArrival({ ...trusted, accuracyMeters: 30, residentAccuracyMeters: 100, distanceMeters: 7.9 });
+  assert.equal(highUncertainty.residentPenaltyMeters, 30);
+  assert.equal(highUncertainty.effectiveArrivalRadiusMeters, 8);
   assert.equal(highUncertainty.consecutiveFixCount, 1);
 
-  const unavailable = evaluateRouteArrival({ ...trusted, accuracyMeters: 10, residentAccuracyMeters: null, distanceMeters: 10 });
-  assert.equal(unavailable.residentPenaltyMeters, 10);
-  assert.equal(unavailable.effectiveArrivalRadiusMeters, 10);
+  const unavailable = evaluateRouteArrival({ ...trusted, accuracyMeters: 30, residentAccuracyMeters: null, distanceMeters: 7.9 });
+  assert.equal(unavailable.residentPenaltyMeters, 30);
+  assert.equal(unavailable.effectiveArrivalRadiusMeters, 8);
   assert.equal(unavailable.consecutiveFixCount, 1);
-  assert.equal(evaluateRouteArrival({ ...trusted, accuracyMeters: 10, residentAccuracyMeters: null, distanceMeters: 10.001 }).consecutiveFixCount, 0);
+  assert.equal(evaluateRouteArrival({ ...trusted, accuracyMeters: 30, residentAccuracyMeters: null, distanceMeters: 8.001 }).consecutiveFixCount, 0);
 });
 
-test('three stationary but timestamp-distinct Android-cadence fixes validate arrival', () => {
-  const first = evaluateRouteArrival({ ...trusted, accuracyMeters: 10, residentAccuracyMeters: 10, distanceMeters: 9 });
+test('reported production uncertainty and normal stationary fluctuations validate in three bounded fixes', () => {
+  const production = {
+    ...trusted,
+    latitude: 14.2054755,
+    longitude: 121.0959708,
+    residentAccuracyMeters: 13.404000282287598,
+  };
+  const first = evaluateRouteArrival({ ...production, accuracyMeters: 13.404000282287598, distanceMeters: 0.5502030953065881 });
   assert.equal(first.consecutiveFixCount, 1);
   const second = evaluateRouteArrival({
-    ...trusted,
+    ...production,
     capturedAt: now + 4_000,
     nowMs: now + 5_000,
-    accuracyMeters: 10,
-    residentAccuracyMeters: 10,
-    distanceMeters: 9,
+    accuracyMeters: 17.2,
+    distanceMeters: 2.4,
     previousObservedAt: first.observedAt,
     previousLatitude: first.latitude,
     previousLongitude: first.longitude,
@@ -89,12 +98,11 @@ test('three stationary but timestamp-distinct Android-cadence fixes validate arr
   assert.equal(second.arrived, false);
   assert.equal(second.consecutiveFixCount, 2);
   const third = evaluateRouteArrival({
-    ...trusted,
+    ...production,
     capturedAt: now + 9_000,
     nowMs: now + 10_000,
-    accuracyMeters: 10,
-    residentAccuracyMeters: 10,
-    distanceMeters: 9,
+    accuracyMeters: 21.5,
+    distanceMeters: 3.8,
     previousObservedAt: second.observedAt,
     previousLatitude: second.latitude,
     previousLongitude: second.longitude,
@@ -105,9 +113,26 @@ test('three stationary but timestamp-distinct Android-cadence fixes validate arr
   assert.equal(third.consecutiveFixCount, 3);
 });
 
+test('an interleaved weak Web fix cannot erase valid Android evidence', () => {
+  const first = evaluateRouteArrival({ ...trusted, accuracyMeters: 14, residentAccuracyMeters: 13.404, distanceMeters: 1 });
+  const weakWebFix = evaluateRouteArrival({
+    ...trusted,
+    capturedAt: now + 4_000,
+    nowMs: now + 5_000,
+    accuracyMeters: 80,
+    residentAccuracyMeters: 13.404,
+    distanceMeters: 1,
+    previousObservedAt: first.observedAt,
+    consecutiveFixCount: first.consecutiveFixCount,
+  });
+  assert.equal(weakWebFix.accepted, false);
+  assert.equal(weakWebFix.reason, 'inaccurate-fix');
+  assert.equal(weakWebFix.resetConsecutive, false);
+});
+
 test('stale, inaccurate, duplicate, inconsistent, and pre-dispatch fixes are rejected', () => {
-  assert.equal(evaluateRouteArrival({ ...trusted, capturedAt: now - 10_001, distanceMeters: 0 }).accepted, false);
-  assert.equal(evaluateRouteArrival({ ...trusted, accuracyMeters: 10.1, distanceMeters: 0 }).accepted, false);
+  assert.equal(evaluateRouteArrival({ ...trusted, capturedAt: now - 20_001, distanceMeters: 0 }).accepted, false);
+  assert.equal(evaluateRouteArrival({ ...trusted, accuracyMeters: 30.1, distanceMeters: 0 }).accepted, false);
   assert.equal(evaluateRouteArrival({ ...trusted, capturedAt: now + 2_001, distanceMeters: 0 }).accepted, false);
   assert.equal(evaluateRouteArrival({ ...trusted, capturedAt: Date.parse(acknowledgedAt) - 1, distanceMeters: 0 }).accepted, false);
   assert.equal(evaluateRouteArrival({ ...trusted, distanceMeters: 0, previousObservedAt: new Date(trusted.capturedAt) }).reason, 'duplicate-fix');
@@ -125,14 +150,32 @@ test('stale, inaccurate, duplicate, inconsistent, and pre-dispatch fixes are rej
 test('adaptive boundary prevents premature rerouting and resets consecutive validation', () => {
   const result = evaluateRouteArrival({
     ...trusted,
-    accuracyMeters: 10,
+    accuracyMeters: 30,
     residentAccuracyMeters: 100,
-    distanceMeters: 10.001,
+    distanceMeters: 8.001,
     consecutiveFixCount: 2,
   });
   assert.equal(result.accepted, true);
   assert.equal(result.resetConsecutive, true);
   assert.equal(result.consecutiveFixCount, 0);
+});
+
+test('arrival evidence expires instead of surviving a long sampling gap', () => {
+  const result = evaluateRouteArrival({
+    ...trusted,
+    capturedAt: now,
+    accuracyMeters: 14,
+    residentAccuracyMeters: 13.404,
+    distanceMeters: 1,
+    previousObservedAt: new Date(now - MAX_SAMPLE_SEQUENCE_GAP_MS - 1),
+    previousLatitude: trusted.latitude,
+    previousLongitude: trusted.longitude,
+    previousAccuracyMeters: 14,
+    consecutiveFixCount: 2,
+  });
+  assert.equal(result.sequenceExpired, true);
+  assert.equal(result.consecutiveFixCount, 1);
+  assert.equal(result.arrived, false);
 });
 
 test('route phase is persisted independently and does not confirm pickup or rescue status', () => {
