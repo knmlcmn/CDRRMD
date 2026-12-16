@@ -1,5 +1,6 @@
 import { api } from '../../services/api';
 import type { Assignment, AssignmentHistory, FloodReportLogPage, RescuerAccount, WaterLevelSensor } from '../types';
+import type { LiveLocation } from '../../services/locationAccess';
 
 export async function loadAssignments() {
   const { data } = await api.get<Assignment[]>('/rescuers/incidents/mine');
@@ -36,12 +37,26 @@ export function sendHeartbeat() {
   return api.post('/rescuers/presence/heartbeat');
 }
 
-export function updateResponderLocation(latitude: number, longitude: number) {
+export function updateResponderLocation(location: LiveLocation) {
   return api.patch<{
-    pickupConfirmed?: boolean;
+    backupRequestId?: number;
+    routeTransitioned?: boolean;
+    routingToEvacuation?: boolean;
+    routeArrival?: {
+      accepted?: boolean;
+      arrived?: boolean;
+      reason?: string;
+      consecutiveFixCount?: number;
+      distanceMeters?: number;
+    } | null;
     rerouted?: boolean;
     evacuationAreaName?: string | null;
-  }>('/rescuers/location', { latitude, longitude });
+  }>('/rescuers/location', {
+    latitude: location.latitude,
+    longitude: location.longitude,
+    accuracyMeters: location.accuracyMeters,
+    capturedAt: location.capturedAt,
+  });
 }
 
 export function updateMyProfile(payload: {

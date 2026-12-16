@@ -2104,6 +2104,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         location: locationText,
         latitude: authoritativeLocation.latitude,
         longitude: authoritativeLocation.longitude,
+        locationCapturedAt: authoritativeLocation.capturedAt,
+        locationAccuracyMeters: authoritativeLocation.accuracyMeters,
         evacuationAreaId: refreshedSelected.id,
         evacuationAreaName: refreshedSelected.name,
         arePeopleTrapped: true,

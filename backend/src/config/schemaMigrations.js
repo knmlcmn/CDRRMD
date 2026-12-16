@@ -509,6 +509,23 @@ const MIGRATIONS = [
         ON user_notifications (user_id, created_at DESC);
     `,
   },
+  {
+    version: 15,
+    name: 'persist_rescue_route_phase',
+    sql: `
+      ALTER TABLE backup_requests
+        ADD COLUMN IF NOT EXISTS route_to_evacuation_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS route_arrival_sample_count INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS route_arrival_last_observed_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS route_arrival_last_latitude DOUBLE PRECISION,
+        ADD COLUMN IF NOT EXISTS route_arrival_last_longitude DOUBLE PRECISION,
+        ADD COLUMN IF NOT EXISTS route_arrival_last_accuracy_m DOUBLE PRECISION;
+
+      ALTER TABLE incident_reports
+        ADD COLUMN IF NOT EXISTS location_captured_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS location_accuracy_m DOUBLE PRECISION;
+    `,
+  },
 ];
 
 const DEFAULT_ADVISORY_LOCK_TIMEOUT_MS = 5_000;

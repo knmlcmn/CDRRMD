@@ -9,12 +9,13 @@ const dispatchService = fs.readFileSync(path.join(backendRoot, 'src/services/res
 const dbConfig = fs.readFileSync(path.join(backendRoot, 'src/config/db.js'), 'utf8');
 const connectionConfig = fs.readFileSync(path.join(backendRoot, 'src/config/databaseConnectionConfig.js'), 'utf8');
 
-test('responder location updates preserve atomic transitions with verified supported routing', () => {
+test('responder location updates preserve atomic route transitions with verified supported routing', () => {
   assert.match(controller, /await client\.query\('BEGIN'\)/);
   assert.match(controller, /FOR UPDATE OF br, ir/);
-  assert.match(controller, /WHERE id = \$4 AND status = 'accepted'/);
-  assert.match(controller, /evaluatePickupObservation/);
+  assert.match(controller, /route_to_evacuation_at = COALESCE\(route_to_evacuation_at, NOW\(\)\)/);
+  assert.match(controller, /evaluateRouteArrival/);
   assert.doesNotMatch(controller, /incidentDistanceMeters <= 50/);
+  assert.doesNotMatch(controller, /SET picked_up_at = COALESCE/);
   assert.match(controller, /allowOtherBarangays: true/);
   assert.match(controller, /await client\.query\('COMMIT'\)/);
   assert.match(controller, /await client\.query\('ROLLBACK'\)/);

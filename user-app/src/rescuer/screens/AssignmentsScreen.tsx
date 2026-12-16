@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText as Text } from '../../components/Typography';
 import PlatformMap from '../../components/PlatformMap';
 import { api } from '../../services/api';
-import { requireLiveLocation, watchLiveLocation, type LiveLocationSubscription } from '../../services/locationAccess';
+import { requireLiveLocation, watchLiveLocation, type LiveLocation, type LiveLocationSubscription } from '../../services/locationAccess';
 import { fetchRoadRoute } from '../../services/routingService';
 import { shouldRefreshRoute, type PreviousRouteRefresh } from '../../services/routeRefreshPolicy';
 import type { EvacuationAreaItem } from '../../types';
@@ -26,7 +26,7 @@ function errorMessage(error: any, fallback: string) {
 
 function phase(item: Assignment) {
   if (!item.responder_acknowledged_at) return 'Ready to dispatch';
-  return item.picked_up_at ? 'Evacuation' : 'Response';
+  return item.route_to_evacuation_at || item.picked_up_at ? 'Evacuation route' : 'Response';
 }
 
 function formatDate(value: string) {
@@ -56,7 +56,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
   const [busy, setBusy] = useState(false);
   const [dismissedAlertId, setDismissedAlertId] = useState<number | null>(null);
   const loadingRef = useRef(false);
-  const locationRef = useRef<Coordinate | null>(null);
+  const locationRef = useRef<LiveLocation | null>(null);
   const initialLocationFocusedRef = useRef(false);
   const lastFocusedAssignmentRef = useRef('');
   const initialMapLocationRef = useRef<Coordinate | null>(null);
@@ -108,7 +108,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     let locationBusy = false;
     let watcher: LiveLocationSubscription | null = null;
 
-    async function publishLocation(nextLocation: Coordinate) {
+    async function publishLocation(nextLocation: LiveLocation) {
       if (!active) return;
       const previous = locationRef.current;
       locationRef.current = nextLocation;
@@ -119,10 +119,28 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       if (locationBusy) return;
       locationBusy = true;
       try {
-        const { data } = await updateResponderLocation(nextLocation.latitude, nextLocation.longitude);
+        const { data } = await updateResponderLocation(nextLocation);
         if (!active) return;
         if (data.rerouted) setNotice(`Route updated to ${data.evacuationAreaName || 'the nearest available evacuation center'}.`);
-        if (data.rerouted || data.pickupConfirmed) void refresh();
+        else if (data.routeTransitioned) setNotice(`Pickup zone validated. The route now leads to ${data.evacuationAreaName || 'the assigned evacuation center'}.`);
+        else if (data.routeArrival?.reason === 'inaccurate-fix' || data.routeArrival?.reason === 'stale-or-future-fix') {
+          setNotice('Automatic route transition is waiting for a fresh GPS fix with 10-meter accuracy or better.');
+        } else if (data.routeArrival?.reason === 'inconsistent-fix') {
+          setNotice('Automatic route transition is waiting for consistent GPS fixes.');
+        } else if (data.routeArrival?.accepted && Number(data.routeArrival.consecutiveFixCount) > 0) {
+          setNotice(`Validating pickup-zone arrival (${data.routeArrival.consecutiveFixCount}/3 GPS fixes).`);
+        } else if (data.routeArrival?.reason === 'outside-uncertainty-adjusted-arrival-zone'
+          && Number(data.routeArrival.distanceMeters) <= 20) {
+          setNotice('The responder is nearby, but automatic rerouting is waiting for GPS uncertainty to narrow.');
+        } else if (data.routeArrival?.reason === 'outside-uncertainty-adjusted-arrival-zone') {
+          setNotice('');
+        }
+        if (data.routeTransitioned && data.backupRequestId) {
+          setAssignments((current) => current.map((item) => item.backup_request_id === data.backupRequestId
+            ? { ...item, route_to_evacuation_at: item.route_to_evacuation_at || new Date().toISOString() }
+            : item));
+        }
+        if (data.rerouted || data.routeTransitioned) void refresh();
       } catch (caught) {
         if (active) handleApiError(caught, 'Unable to update your live responder location.');
       } finally {
@@ -178,10 +196,12 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     () => assignments.find((item) => item.backup_request_id === selectedId) || assignments[0] || null,
     [assignments, selectedId],
   );
+  const routingToEvacuation = Boolean(selected?.route_to_evacuation_at || selected?.picked_up_at);
   const destination = useMemo<Coordinate | null>(() => {
     if (!selected) return null;
-    const latitude = Number(selected.picked_up_at ? selected.evacuation_latitude : selected.latitude);
-    const longitude = Number(selected.picked_up_at ? selected.evacuation_longitude : selected.longitude);
+    const isRoutingToEvacuation = Boolean(selected.route_to_evacuation_at || selected.picked_up_at);
+    const latitude = Number(isRoutingToEvacuation ? selected.evacuation_latitude : selected.latitude);
+    const longitude = Number(isRoutingToEvacuation ? selected.evacuation_longitude : selected.longitude);
     return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null;
   }, [selected]);
 
@@ -189,7 +209,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     ? [
         selected.backup_request_id,
         Boolean(selected.responder_acknowledged_at),
-        Boolean(selected.picked_up_at),
+        routingToEvacuation,
         destination.latitude,
         destination.longitude,
       ].join(':')
@@ -294,16 +314,16 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     type: 'rescue-map-update',
     responderLocation: location,
     routeCoordinates: route.routeCoordinates,
-    incidentLocation: selected?.picked_up_at ? null : destination,
+    incidentLocation: routingToEvacuation ? null : destination,
     selectedReportCode: selected?.report_code || null,
     incidentPoints,
     pickedUp: Boolean(selected?.picked_up_at),
     responderHeading: null,
     responderKind: role === 'barangay_rescuer' ? 'barangay' : 'cddrmd',
-    routeDestination: selected?.picked_up_at ? destination : null,
+    routeDestination: routingToEvacuation ? destination : null,
     evacuationAreaName: selected?.evacuation_area_name || null,
     recenterRequestId,
-  }), [destination, incidentPoints, location, recenterRequestId, role, route.routeCoordinates, selected]);
+  }), [destination, incidentPoints, location, recenterRequestId, role, route.routeCoordinates, routingToEvacuation, selected]);
 
   const newAssignment = assignments.find((item) => !item.responder_acknowledged_at && item.backup_request_id !== dismissedAlertId) || null;
   const alertDestination = useMemo<Coordinate | null>(() => {
@@ -355,7 +375,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     alertRouteRequestRef.current?.controller.abort();
   }, []);
 
-  const focusKey = selected ? `${selected.backup_request_id}:${Boolean(selected.responder_acknowledged_at)}:${Boolean(selected.picked_up_at)}:${selected.evacuation_area_id || ''}` : '';
+  const focusKey = selected ? `${selected.backup_request_id}:${Boolean(selected.responder_acknowledged_at)}:${routingToEvacuation}:${selected.evacuation_area_id || ''}` : '';
   useEffect(() => {
     if (!location) return;
     if (!initialLocationFocusedRef.current) {
@@ -446,10 +466,10 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
         <DetailRow label="People" value={String(selected.estimated_people ?? selected.evacuees_reserved ?? 1)} />
         <DetailRow label="Incident" value={selected.incident_type.replace(/_/g, ' ')} />
         <DetailRow label="Location" value={selected.location} />
-        <DetailRow label="Destination" value={selected.picked_up_at ? selected.evacuation_area_name || 'Nearest available center' : 'Resident pinned location'} />
+        <DetailRow label="Destination" value={routingToEvacuation ? selected.evacuation_area_name || 'Nearest available center' : 'Resident pinned location'} />
         <DetailRow label="Distance" value={route.distanceKm == null ? 'Calculating…' : `${route.distanceKm.toFixed(2)} km`} />
         <DetailRow label="ETA" value={route.etaMinutes == null ? 'Calculating…' : `${route.etaMinutes} minutes`} />
-        <Text style={styles.instructions}>{!selected.responder_acknowledged_at ? 'Review the route, then dispatch when ready.' : selected.picked_up_at ? `Follow the route to ${selected.evacuation_area_name || 'the assigned evacuation center'}. Evacuation personnel will confirm arrival.` : 'Follow the route to the resident. Pickup is confirmed automatically within 50 meters.'}</Text>
+        <Text style={styles.instructions}>{!selected.responder_acknowledged_at ? 'Review the route, then dispatch when ready.' : routingToEvacuation ? `The pickup zone was reached. Follow the route to ${selected.evacuation_area_name || 'the assigned evacuation center'}. Rescue and arrival still require the existing physical confirmations.` : 'Follow the route to the resident. The route continues automatically after three fresh, consistent fixes validate the 20-meter pickup zone.'}</Text>
         {!selected.responder_acknowledged_at ? <PrimaryButton disabled={busy || !location} label={busy ? 'Dispatching…' : location ? 'Dispatch' : 'Waiting for GPS…'} onPress={() => void dispatch(selected)} /> : null}
       </Card> : null}
 

@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const assignments = fs.readFileSync(path.join(root, 'src/rescuer/screens/AssignmentsScreen.tsx'), 'utf8');
+const service = fs.readFileSync(path.join(root, 'src/rescuer/services/rescuerService.ts'), 'utf8');
+const residentStatus = fs.readFileSync(path.join(root, 'src/screens/RescueStatusScreen.tsx'), 'utf8');
+const rescueRequest = fs.readFileSync(path.join(root, 'src/screens/RescueMapScreen.tsx'), 'utf8');
+const locationAccess = fs.readFileSync(path.join(root, 'src/services/locationAccess.ts'), 'utf8');
+
+test('web and Android submit GPS quality metadata used by arrival validation', () => {
+  assert.match(service, /accuracyMeters: location\.accuracyMeters/);
+  assert.match(service, /capturedAt: location\.capturedAt/);
+  assert.match(assignments, /updateResponderLocation\(nextLocation\)/);
+  assert.match(rescueRequest, /locationCapturedAt: authoritativeLocation\.capturedAt/);
+  assert.match(rescueRequest, /locationAccuracyMeters: authoritativeLocation\.accuracyMeters/);
+});
+
+test('persisted route phase selects the evacuation center and changes the OSRM request key', () => {
+  assert.match(assignments, /selected\.route_to_evacuation_at \|\| selected\.picked_up_at/);
+  assert.match(assignments, /fetchRoadRoute\(location, destination/);
+  assert.match(assignments, /routingToEvacuation,/);
+  assert.match(residentStatus, /normalized\.route_to_evacuation_at \|\| normalized\.picked_up_at/);
+  assert.match(residentStatus, /fetchRoadRoute\([\s\S]*responderPoint,[\s\S]*routeDestination/);
+});
+
+test('route transition refreshes assignment state without claiming physical pickup', () => {
+  assert.match(assignments, /data\.routeTransitioned/);
+  assert.doesNotMatch(assignments, /data\.pickupConfirmed/);
+  assert.match(assignments, /Rescue and arrival still require the existing physical confirmations/);
+});
+
+test('strict arrival validation reuses existing GPS cadence without adding another poller', () => {
+  assert.match(locationAccess, /timeInterval: 5000/);
+  assert.match(locationAccess, /distanceInterval: 0/);
+  assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.High/);
+  assert.match(assignments, /setInterval\(\(\) => void updateLocation\(false\), 10000\)/);
+  assert.match(assignments, /fresh GPS fix with 10-meter accuracy or better/);
+  assert.match(assignments, /consecutiveFixCount\}\/3 GPS fixes/);
+});

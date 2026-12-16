@@ -17,6 +17,7 @@ test('migration 10 owns existing-database DDL and fails safely under lock pressu
   assert.match(migration, /ADD COLUMN IF NOT EXISTS outside_normal_service_area/);
   assert.doesNotMatch(initDb, /ADD COLUMN IF NOT EXISTS outside_normal_service_area/);
   assert.doesNotMatch(initDb, /ADD COLUMN IF NOT EXISTS pickup_proximity_started_at/);
+  assert.doesNotMatch(initDb, /ADD COLUMN IF NOT EXISTS route_to_evacuation_at/);
   assert.doesNotMatch(initDb, /incident_reports_immutable_rescue_location/);
   assert.match(initDb, /await runSchemaMigrations\(pool\)/);
 });
@@ -43,10 +44,11 @@ test('capacity revalidation fails closed when the database returns invalid coord
   assert.equal(result, null);
 });
 
-test('pickup destination exceptions are audited without coordinates and deduplicated', () => {
+test('route-transition destination exceptions are audited without coordinates and deduplicated', () => {
   assert.match(rescuerController, /metadata->>'eventCode' = 'NO_VERIFIED_EVACUATION_DESTINATION'/);
   assert.match(rescuerController, /created_at >= NOW\(\) - INTERVAL '10 minutes'/);
-  assert.match(rescuerController, /automaticPickupDeferred: true/);
-  const auditBlock = rescuerController.slice(rescuerController.indexOf('NO_VERIFIED_EVACUATION_DESTINATION') - 1200, rescuerController.indexOf('NO_VERIFIED_EVACUATION_DESTINATION') + 1500);
+  assert.match(rescuerController, /automaticRouteTransitionDeferred: true/);
+  const eventIndex = rescuerController.indexOf("eventCode: 'NO_VERIFIED_EVACUATION_DESTINATION'");
+  const auditBlock = rescuerController.slice(eventIndex, eventIndex + 500);
   assert.doesNotMatch(auditBlock, /pickup_last_latitude|pickup_last_longitude|accuracyMeters/);
 });

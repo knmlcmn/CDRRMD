@@ -9,10 +9,7 @@ const {
 } = require('../services/evacuationRoutingService');
 const { loadHardwareSensorSnapshot } = require('../services/hardwareSensorService');
 const { listVisibleLiveRescuers } = require('../services/rescuerPresenceService');
-const {
-  REQUIRED_SAMPLES,
-  evaluatePickupObservation,
-} = require('../services/pickupInferenceService');
+const { evaluateRouteArrival } = require('../services/rescueRouteArrivalService');
 
 function requireRole(req, role) {
   if (req.user?.role !== role) {
@@ -272,6 +269,7 @@ async function listMyIncidents(req, res) {
   const { rows } = await pool.query(
     `SELECT br.id AS backup_request_id, br.created_at AS backup_requested_at,
             br.acknowledged_at, br.assigned_at, br.responder_acknowledged_at, br.picked_up_at,
+            br.route_to_evacuation_at,
             ir.id, ir.report_code, ir.report_type, ir.incident_type, ir.status,
             ir.location,
             ir.latitude AS reported_latitude, ir.longitude AS reported_longitude,
@@ -442,12 +440,13 @@ async function heartbeatPresence(req, res) {
 
 async function planEvacuationRoutingForLocation(scope, userId, observation) {
   const { rows } = await pool.query(
-    `SELECT br.picked_up_at, br.responder_acknowledged_at,
-            br.pickup_proximity_started_at, br.pickup_proximity_sample_count,
-            br.pickup_last_observed_at,
+    `SELECT br.picked_up_at, br.route_to_evacuation_at, br.responder_acknowledged_at,
+            br.route_arrival_sample_count, br.route_arrival_last_observed_at,
+            br.route_arrival_last_latitude, br.route_arrival_last_longitude,
+            br.route_arrival_last_accuracy_m,
             ir.id AS report_id, ir.status, ir.assigned_barangay, ir.evacuees_reserved,
             ir.evacuation_area_id, ir.latitude AS incident_latitude,
-            ir.longitude AS incident_longitude
+            ir.longitude AS incident_longitude, ir.location_accuracy_m AS incident_accuracy_m
      FROM backup_requests br
      JOIN incident_reports ir ON ir.id = br.report_id
      WHERE br.assigned_rescuer_id = $1 AND br.dispatch_type = $2
@@ -462,9 +461,10 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
   if (!assignment?.responder_acknowledged_at) return [];
 
   const requiredSlots = Math.max(1, Number(assignment.evacuees_reserved || 1));
-  let shouldRoute = Boolean(assignment.picked_up_at);
+  const alreadyRoutingToEvacuation = Boolean(assignment.route_to_evacuation_at || assignment.picked_up_at);
+  let shouldRoute = alreadyRoutingToEvacuation;
   let origin = { latitude: observation.latitude, longitude: observation.longitude };
-  if (!assignment.picked_up_at && assignment.status === 'accepted') {
+  if (!shouldRoute && assignment.status === 'accepted') {
     const incidentDistance = assignment.incident_latitude != null && assignment.incident_longitude != null
       ? distanceMeters(
           observation.latitude,
@@ -473,16 +473,21 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
           Number(assignment.incident_longitude),
         )
       : Number.POSITIVE_INFINITY;
-    const inference = evaluatePickupObservation({
+    const arrival = evaluateRouteArrival({
       capturedAt: observation.capturedAt,
       accuracyMeters: observation.accuracyMeters,
       distanceMeters: incidentDistance,
+      residentAccuracyMeters: assignment.incident_accuracy_m,
       acknowledgedAt: assignment.responder_acknowledged_at,
-      previousObservedAt: assignment.pickup_last_observed_at,
-      proximityStartedAt: assignment.pickup_proximity_started_at,
-      proximitySampleCount: assignment.pickup_proximity_sample_count,
+      latitude: observation.latitude,
+      longitude: observation.longitude,
+      previousObservedAt: assignment.route_arrival_last_observed_at,
+      previousLatitude: assignment.route_arrival_last_latitude,
+      previousLongitude: assignment.route_arrival_last_longitude,
+      previousAccuracyMeters: assignment.route_arrival_last_accuracy_m,
+      consecutiveFixCount: assignment.route_arrival_sample_count,
     });
-    shouldRoute = inference.qualified;
+    shouldRoute = arrival.arrived;
     origin = {
       latitude: Number(assignment.incident_latitude),
       longitude: Number(assignment.incident_longitude),
@@ -490,7 +495,7 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
   }
   if (!shouldRoute) return [];
 
-  if (assignment.picked_up_at && assignment.evacuation_area_id) {
+  if (alreadyRoutingToEvacuation && assignment.evacuation_area_id) {
     const snapshotArea = await evacuationAreaStillHasCapacity(pool, assignment.evacuation_area_id, {
       requiredSlots,
       excludeReportId: assignment.report_id,
@@ -502,7 +507,7 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
   }
 
   return findAvailableEvacuationAreaCandidates(pool, origin.latitude, origin.longitude, {
-    preferredAreaId: assignment.picked_up_at ? null : assignment.evacuation_area_id,
+    preferredAreaId: assignment.route_to_evacuation_at || assignment.picked_up_at ? null : assignment.evacuation_area_id,
     requiredSlots,
     excludeReportId: assignment.report_id,
     barangayName: assignment.assigned_barangay,
@@ -551,12 +556,14 @@ async function updateMyLocation(req, res) {
 
     const assignmentResult = await client.query(
       `SELECT br.id AS backup_request_id, br.report_id, br.responder_acknowledged_at, br.picked_up_at,
-              br.pickup_proximity_started_at, br.pickup_proximity_sample_count,
-              br.pickup_last_observed_at,
+              br.route_to_evacuation_at,
+              br.route_arrival_sample_count, br.route_arrival_last_observed_at,
+              br.route_arrival_last_latitude, br.route_arrival_last_longitude,
+              br.route_arrival_last_accuracy_m,
               ir.status, ir.reported_by, ir.report_code, ir.assigned_barangay, ir.evacuees_reserved,
               ir.evacuation_area_id, ir.evacuation_area_name,
               ir.latitude AS incident_latitude,
-              ir.longitude AS incident_longitude,
+              ir.longitude AS incident_longitude, ir.location_accuracy_m AS incident_accuracy_m,
               ea.latitude AS evacuation_latitude, ea.longitude AS evacuation_longitude
        FROM backup_requests br
        JOIN incident_reports ir ON ir.id = br.report_id
@@ -574,52 +581,60 @@ async function updateMyLocation(req, res) {
     const assignment = assignmentResult.rows[0];
     if (!assignment || !assignment.responder_acknowledged_at) {
       await client.query('COMMIT');
-      return res.json({ ...locationResult.rows[0], pickupConfirmed: false });
+      return res.json({ ...locationResult.rows[0], routeTransitioned: false });
     }
 
     const incidentCoordinatesAvailable = assignment.incident_latitude != null && assignment.incident_longitude != null;
     const incidentDistanceMeters = incidentCoordinatesAvailable
       ? distanceMeters(latitude, longitude, Number(assignment.incident_latitude), Number(assignment.incident_longitude))
       : Number.POSITIVE_INFINITY;
-    const wasPickedUp = Boolean(assignment.picked_up_at);
-    let pickupConfirmed = false;
+    const wasRoutingToEvacuation = Boolean(assignment.route_to_evacuation_at || assignment.picked_up_at);
+    let routeTransitioned = false;
     let rerouted = false;
-    let pickupInference = null;
+    let routeArrival = null;
 
-    if (!assignment.picked_up_at && assignment.status === 'accepted') {
-      pickupInference = evaluatePickupObservation({
+    if (!wasRoutingToEvacuation && assignment.status === 'accepted') {
+      routeArrival = evaluateRouteArrival({
         capturedAt,
         accuracyMeters,
         distanceMeters: incidentDistanceMeters,
+        residentAccuracyMeters: assignment.incident_accuracy_m,
         acknowledgedAt: assignment.responder_acknowledged_at,
-        previousObservedAt: assignment.pickup_last_observed_at,
-        proximityStartedAt: assignment.pickup_proximity_started_at,
-        proximitySampleCount: assignment.pickup_proximity_sample_count,
+        latitude,
+        longitude,
+        previousObservedAt: assignment.route_arrival_last_observed_at,
+        previousLatitude: assignment.route_arrival_last_latitude,
+        previousLongitude: assignment.route_arrival_last_longitude,
+        previousAccuracyMeters: assignment.route_arrival_last_accuracy_m,
+        consecutiveFixCount: assignment.route_arrival_sample_count,
       });
-      if (pickupInference.accepted) {
+      if (routeArrival.accepted) {
         await client.query(
           `UPDATE backup_requests
-           SET pickup_proximity_started_at = $1,
-               pickup_proximity_sample_count = $2,
-               pickup_last_observed_at = $3,
-               pickup_last_latitude = $4,
-               pickup_last_longitude = $5,
-               pickup_last_accuracy_m = $6
-           WHERE id = $7`,
+           SET route_arrival_sample_count = $1,
+               route_arrival_last_observed_at = $2,
+               route_arrival_last_latitude = $3,
+               route_arrival_last_longitude = $4,
+               route_arrival_last_accuracy_m = $5
+           WHERE id = $6`,
           [
-            pickupInference.proximityStartedAt,
-            pickupInference.proximitySampleCount,
-            pickupInference.observedAt,
-            latitude,
-            longitude,
-            accuracyMeters,
+            routeArrival.consecutiveFixCount,
+            routeArrival.observedAt,
+            routeArrival.latitude,
+            routeArrival.longitude,
+            routeArrival.accuracyMeters,
             assignment.backup_request_id,
           ],
+        );
+      } else if (routeArrival.resetConsecutive && Number(assignment.route_arrival_sample_count) > 0) {
+        await client.query(
+          `UPDATE backup_requests SET route_arrival_sample_count = 0 WHERE id = $1`,
+          [assignment.backup_request_id],
         );
       }
     }
 
-    if (!assignment.picked_up_at && assignment.status === 'accepted' && pickupInference?.qualified) {
+    if (!wasRoutingToEvacuation && assignment.status === 'accepted' && routeArrival?.arrived) {
       const requiredSlots = Math.max(1, Number(assignment.evacuees_reserved || 1));
       const destinationArea = await revalidateEvacuationAreaCandidates(
         client,
@@ -633,13 +648,6 @@ async function updateMyLocation(req, res) {
       );
       if (!destinationArea) {
         await client.query(
-          `UPDATE backup_requests
-           SET pickup_proximity_started_at = NULL,
-               pickup_proximity_sample_count = 0
-           WHERE id = $1`,
-          [assignment.backup_request_id],
-        );
-        await client.query(
           `INSERT INTO report_status_logs
              (report_id, old_status, new_status, changed_by, action_note, metadata)
            SELECT $1, 'accepted', 'accepted', $2, $3, $4::jsonb
@@ -652,11 +660,11 @@ async function updateMyLocation(req, res) {
           [
             assignment.report_id,
             req.user.userId,
-            'Automatic pickup inference remained pending because no verified evacuation destination was available.',
+            'Automatic route transition remained pending because no verified evacuation destination was available.',
             JSON.stringify({
               eventCode: 'NO_VERIFIED_EVACUATION_DESTINATION',
               backupRequestId: assignment.backup_request_id,
-              automaticPickupDeferred: true,
+              automaticRouteTransitionDeferred: true,
               reason: 'No active destination in the six supported barangays with valid coordinates and available capacity could be verified.',
             }),
           ],
@@ -665,60 +673,37 @@ async function updateMyLocation(req, res) {
         return res.json({
           ...locationResult.rows[0],
           backupRequestId: assignment.backup_request_id,
-          pickupConfirmed: false,
+          routeTransitioned: false,
           operationalException: {
             code: 'NO_VERIFIED_EVACUATION_DESTINATION',
-            message: 'Pickup was not inferred because no active evacuation center in the six supported barangays has verified coordinates, available capacity, and a reachable road route. Suitability and hazard clearance require operational review.',
+            message: 'The route could not transition because no active evacuation center in the six supported barangays has verified coordinates, available capacity, and a reachable road route. Suitability and hazard clearance require operational review.',
           },
-          pickupInference: {
-            accepted: true,
-            qualified: true,
-            reason: pickupInference.reason,
-            sampleCount: pickupInference.proximitySampleCount,
-            requiredSamples: REQUIRED_SAMPLES,
-          },
+          routeArrival,
         });
       }
       assignment.evacuation_area_id = Number(destinationArea.id);
       assignment.evacuation_area_name = destinationArea.name;
       assignment.evacuation_latitude = Number(destinationArea.latitude);
       assignment.evacuation_longitude = Number(destinationArea.longitude);
-      const transitionResult = await client.query(
+      await client.query(
         `UPDATE incident_reports
          SET evacuation_area_id = $1, evacuation_area_name = $2,
-             status = 'in_progress', updated_at = NOW(), updated_by = $3
-         WHERE id = $4 AND status = 'accepted'
-         RETURNING id`,
+             updated_at = NOW(), updated_by = $3
+         WHERE id = $4`,
         [destinationArea.id, destinationArea.name, req.user.userId, assignment.report_id],
       );
-      if (!transitionResult.rows[0]) {
-        await client.query('COMMIT');
-        return res.json({
-          ...locationResult.rows[0],
-          pickupConfirmed: false,
-          pickupInference: { reason: 'status-already-transitioned' },
-        });
-      }
-      const pickupResult = await client.query(
-        `UPDATE backup_requests SET picked_up_at = COALESCE(picked_up_at, NOW())
-         WHERE id = $1 RETURNING picked_up_at`,
+      const routeResult = await client.query(
+        `UPDATE backup_requests
+         SET route_to_evacuation_at = COALESCE(route_to_evacuation_at, NOW())
+         WHERE id = $1
+         RETURNING route_to_evacuation_at`,
         [assignment.backup_request_id],
       );
-      assignment.picked_up_at = pickupResult.rows[0].picked_up_at;
-      await client.query(
-        `INSERT INTO report_status_logs (report_id, old_status, new_status, changed_by, action_note, metadata)
-         VALUES ($1, $2, 'in_progress', $3, $4, $5::jsonb)`,
-        [assignment.report_id, 'accepted', req.user.userId, `Sustained responder proximity inferred pickup. Routing to ${assignment.evacuation_area_name}.`, JSON.stringify({ backupRequestId: assignment.backup_request_id, evacuationAreaId: assignment.evacuation_area_id, pickedUp: true, automatic: true, inference: 'fresh accurate incident-associated GPS samples showed sustained proximity; GPS alone does not prove physical pickup', sampleCount: pickupInference.proximitySampleCount, sustainedMs: pickupInference.sustainedMs })],
-      );
-      await client.query(
-        `INSERT INTO user_notifications (user_id, report_id, title, body)
-         VALUES ($1, $2, $3, $4)`,
-        [assignment.reported_by, assignment.report_id, `Report ${assignment.report_code || assignment.report_id} updated`, `Pickup was inferred from sustained responder proximity. The route now leads to ${assignment.evacuation_area_name}.`],
-      );
-      pickupConfirmed = true;
+      assignment.route_to_evacuation_at = routeResult.rows[0].route_to_evacuation_at;
+      routeTransitioned = true;
     }
 
-    if (wasPickedUp && assignment.evacuation_area_id) {
+    if (wasRoutingToEvacuation && assignment.evacuation_area_id) {
       const requiredSlots = Math.max(1, Number(assignment.evacuees_reserved || 1));
       const currentArea = await evacuationAreaStillHasCapacity(
         client,
@@ -765,16 +750,17 @@ async function updateMyLocation(req, res) {
         await client.query(
           `INSERT INTO user_notifications (user_id, report_id, title, body)
            VALUES ($1, $2, $3, $4)`,
-          [assignment.reported_by, assignment.report_id, `Evacuation route updated`, `Your assigned evacuation center reached capacity. Your responder is now taking you to ${replacementArea.name}.`],
+          [assignment.reported_by, assignment.report_id, `Evacuation route updated`, `Your assigned evacuation center reached capacity. The responder route now leads to ${replacementArea.name}.`],
         );
         rerouted = true;
       }
     }
 
-    const destinationLatitude = Number(assignment.picked_up_at
+    const routingToEvacuation = Boolean(assignment.route_to_evacuation_at || assignment.picked_up_at);
+    const destinationLatitude = Number(routingToEvacuation
       ? assignment.evacuation_latitude
       : assignment.incident_latitude);
-    const destinationLongitude = Number(assignment.picked_up_at
+    const destinationLongitude = Number(routingToEvacuation
       ? assignment.evacuation_longitude
       : assignment.incident_longitude);
     const currentDistanceMeters = Number.isFinite(destinationLatitude) && Number.isFinite(destinationLongitude)
@@ -786,14 +772,9 @@ async function updateMyLocation(req, res) {
       ...locationResult.rows[0],
       backupRequestId: assignment.backup_request_id,
       distanceMeters: currentDistanceMeters == null ? null : Math.round(currentDistanceMeters),
-      pickupConfirmed,
-      pickupInference: pickupInference ? {
-        accepted: pickupInference.accepted,
-        qualified: pickupInference.qualified,
-        reason: pickupInference.reason,
-        sampleCount: pickupInference.proximitySampleCount || 0,
-        requiredSamples: REQUIRED_SAMPLES,
-      } : null,
+      routeTransitioned,
+      routingToEvacuation,
+      routeArrival,
       rerouted,
       evacuationAreaId: assignment.evacuation_area_id,
       evacuationAreaName: assignment.evacuation_area_name,

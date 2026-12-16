@@ -306,17 +306,18 @@ async function createReport(req, res) {
     return res.status(400).json({ message: 'Latitude/longitude must be valid numbers.' });
   }
 
+  let rescueLocationObservation = null;
   if (normalizedType === 'rescue') {
-    const locationObservation = validateRescueLocationObservation({
+    rescueLocationObservation = validateRescueLocationObservation({
       latitude: lat,
       longitude: lon,
       capturedAt: locationCapturedAt,
       accuracyMeters: locationAccuracyMeters,
     });
-    if (!locationObservation.ok) {
-      return res.status(locationObservation.status).json({
-        message: locationObservation.message,
-        code: locationObservation.code,
+    if (!rescueLocationObservation.ok) {
+      return res.status(rescueLocationObservation.status).json({
+        message: rescueLocationObservation.message,
+        code: rescueLocationObservation.code,
       });
     }
   }
@@ -502,9 +503,11 @@ async function createReport(req, res) {
         evacuees_reserved,
         outside_normal_service_area,
         submission_idempotency_key,
-        submission_payload_hash
+        submission_payload_hash,
+        location_captured_at,
+        location_accuracy_m
       )
-      VALUES ('', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      VALUES ('', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
       ON CONFLICT (reported_by, submission_idempotency_key)
         WHERE report_type = 'rescue'
           AND submission_idempotency_key IS NOT NULL
@@ -531,6 +534,8 @@ async function createReport(req, res) {
         jurisdiction.outsideNormalServiceArea,
         submissionIdempotency.key,
         submissionIdempotency.payloadHash,
+        rescueLocationObservation?.capturedAt || null,
+        rescueLocationObservation?.accuracyMeters ?? null,
       ],
     );
 
@@ -690,6 +695,7 @@ async function getMyReports(req, res) {
       dispatch.assigned_at AS rescuer_assigned_at,
       dispatch.responder_acknowledged_at,
       dispatch.picked_up_at,
+      dispatch.route_to_evacuation_at,
       NULLIF(TRIM(CONCAT_WS(' ', responder.first_name, responder.last_name)), '') AS rescuer_name,
       responder.current_latitude AS rescuer_latitude,
       responder.current_longitude AS rescuer_longitude,
@@ -698,7 +704,7 @@ async function getMyReports(req, res) {
      LEFT JOIN evacuation_areas ea ON ea.id = r.evacuation_area_id
      LEFT JOIN LATERAL (
        SELECT br.id, br.dispatch_type, br.assigned_rescuer_id, br.assigned_at,
-              br.responder_acknowledged_at, br.picked_up_at
+              br.responder_acknowledged_at, br.picked_up_at, br.route_to_evacuation_at
        FROM backup_requests br
        WHERE br.report_id = r.id AND br.assigned_rescuer_id IS NOT NULL
          AND br.arrived_at IS NULL AND br.declined_at IS NULL
@@ -748,6 +754,7 @@ async function getRescueSummary(req, res) {
       dispatch.dispatch_type,
       dispatch.responder_acknowledged_at,
       dispatch.picked_up_at,
+      dispatch.route_to_evacuation_at,
       NULLIF(TRIM(CONCAT_WS(' ', responder.first_name, responder.last_name)), '') AS rescuer_name,
       CASE WHEN ${liveLocationSql('responder')} THEN responder.current_latitude END AS rescuer_latitude,
       CASE WHEN ${liveLocationSql('responder')} THEN responder.current_longitude END AS rescuer_longitude,
@@ -756,7 +763,7 @@ async function getRescueSummary(req, res) {
      LEFT JOIN evacuation_areas ea ON ea.id = r.evacuation_area_id
      LEFT JOIN LATERAL (
        SELECT br.dispatch_type, br.assigned_rescuer_id,
-              br.responder_acknowledged_at, br.picked_up_at
+              br.responder_acknowledged_at, br.picked_up_at, br.route_to_evacuation_at
        FROM backup_requests br
        WHERE br.report_id = r.id AND br.assigned_rescuer_id IS NOT NULL
          AND br.arrived_at IS NULL AND br.declined_at IS NULL
@@ -816,6 +823,7 @@ async function getReports(req, res) {
       dispatch.assigned_at AS rescuer_assigned_at,
       dispatch.responder_acknowledged_at,
       dispatch.picked_up_at,
+      dispatch.route_to_evacuation_at,
       NULLIF(TRIM(CONCAT_WS(' ', responder.first_name, responder.last_name)), '') AS rescuer_name,
       CASE WHEN ${liveLocationSql('responder')} THEN responder.current_latitude END AS rescuer_latitude,
       CASE WHEN ${liveLocationSql('responder')} THEN responder.current_longitude END AS rescuer_longitude,
@@ -830,7 +838,7 @@ async function getReports(req, res) {
      LEFT JOIN evacuation_areas ea ON ea.id = r.evacuation_area_id
      LEFT JOIN LATERAL (
        SELECT br.id, br.dispatch_type, br.assigned_rescuer_id, br.assigned_at,
-              br.responder_acknowledged_at, br.picked_up_at
+              br.responder_acknowledged_at, br.picked_up_at, br.route_to_evacuation_at
        FROM backup_requests br
        WHERE br.report_id = r.id AND br.assigned_rescuer_id IS NOT NULL
          AND br.arrived_at IS NULL AND br.declined_at IS NULL

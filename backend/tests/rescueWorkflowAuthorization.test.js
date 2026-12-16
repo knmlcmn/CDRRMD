@@ -33,9 +33,10 @@ test('dispatch acknowledgement is restricted to the assigned responder', () => {
   assert.doesNotMatch(backupRoutes, /status = 'in_progress'.*responder_acknowledged/s);
 });
 
-test('final resolution is an owned-center barangay arrival action after inferred pickup', () => {
+test('final resolution is an owned-center barangay arrival action after the pickup-zone route transition', () => {
   assert.match(evacuationController, /req\.user\?\.role !== 'barangay'/);
   assert.match(evacuationController, /LOWER\(barangay\) = LOWER\(\$2\)/);
-  assert.match(evacuationController, /picked_up_at IS NOT NULL/);
+  assert.match(evacuationController, /route_to_evacuation_at IS NOT NULL OR picked_up_at IS NOT NULL/);
+  assert.match(evacuationController, /SET picked_up_at = COALESCE\(picked_up_at, NOW\(\)\)/);
   assert.match(evacuationController, /SET status = 'resolved'/);
 });

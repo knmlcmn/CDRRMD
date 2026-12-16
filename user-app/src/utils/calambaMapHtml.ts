@@ -29,6 +29,7 @@ export function buildCalambaMapHtml(
   userLocation: Coordinate | null = null,
   designatedEvacuationAreaId: number | null = null,
   residentFriendlyLabels = false,
+  routingToEvacuation = false,
 ) {
   const payload = JSON.stringify({
     areas,
@@ -47,6 +48,7 @@ export function buildCalambaMapHtml(
     userLocation,
     designatedEvacuationAreaId,
     residentFriendlyLabels,
+    routingToEvacuation,
     boundaryGeoJson: {
       type: 'FeatureCollection',
       features: [
@@ -806,7 +808,7 @@ export function buildCalambaMapHtml(
           '<div class="row"><span class="legend-map-icon" style="background:#2563eb"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-shield.svg" /></span>' + (payload.residentFriendlyLabels ? 'Barangay Rescue Team' : 'Barangay Responder') + '</div>' +
           '<div class="row"><span class="legend-map-icon" style="background:#ea580c"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>' + (payload.residentFriendlyLabels ? 'CDRRMD Rescue Team' : 'CDRRMD Responder') + '</div>' +
           '<div class="row"><span class="legend-map-icon" style="background:#e11d48"><img alt="" src="https://unpkg.com/boxicons@2.1.4/svg/solid/bxs-ambulance.svg" /></span>' + (payload.residentFriendlyLabels ? 'Evacuation Center' : 'Evacuation Area') + '</div>' +
-          '<div class="row"><span class="legend-map-line"></span>' + (payload.residentFriendlyLabels ? (payload.pickedUp ? 'Route to Evacuation Center' : 'Rescue Team Route') : 'Responder Route') + '</div>';
+          '<div class="row"><span class="legend-map-line"></span>' + (payload.residentFriendlyLabels ? (payload.routingToEvacuation || payload.pickedUp ? 'Route to Evacuation Center' : 'Rescue Team Route') : 'Responder Route') + '</div>';
 
         var noLayers = !Boolean(visibility.populationDensity) && !floodOn && !weatherOn;
 
@@ -1470,6 +1472,7 @@ export function buildCalambaMapHtml(
           payload.selectedReportCode = data.selectedReportCode || null;
           payload.responderLabel = data.responderLabel || payload.responderLabel;
           payload.pickedUp = Boolean(data.pickedUp);
+          payload.routingToEvacuation = Boolean(data.routingToEvacuation);
           payload.responderKind = data.responderKind || payload.responderKind;
           payload.userLocation = data.userLocation || null;
           var revealDesignatedArea = payload.designatedEvacuationAreaId != null

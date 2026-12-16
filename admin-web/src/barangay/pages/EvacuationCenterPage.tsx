@@ -40,6 +40,7 @@ type EvacueeCase = {
   resident_name: string | null;
   contact_number: string | null;
   picked_up_at: string | null;
+  route_to_evacuation_at: string | null;
   rescuer_name: string | null;
 };
 
@@ -216,8 +217,8 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
                   <td className="px-3 py-3"><p className="font-bold text-slate-900">{item.resident_name || 'Unnamed resident'}</p><p className="text-xs text-slate-500">{item.contact_number || 'No contact'}</p></td>
                   <td className="px-3 py-3"><p className="font-mono text-xs font-bold">{item.report_code}</p><p className="text-xs text-slate-500">{item.incident_type.replace(/_/g, ' ')}</p></td>
                   <td className="px-3 py-3">{item.evacuation_area_barangay || barangayName}</td><td className="px-3 py-3">{item.evacuation_area_name || selectedCenter?.name}</td>
-                  <td className="px-3 py-3 text-xs">{formatDate(tab === 'incoming' ? item.picked_up_at : tab === 'outgoing' ? item.departure_requested_at : item.evacuation_arrived_at)}</td>
-                  <td className="px-3 py-3"><span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-700">{tab === 'incoming' ? 'Transporting' : tab === 'outgoing' ? 'Leaving' : item.departure_confirmed_at ? 'Departed' : 'Inside Center'}</span></td>
+                  <td className="px-3 py-3 text-xs">{formatDate(tab === 'incoming' ? item.route_to_evacuation_at || item.picked_up_at : tab === 'outgoing' ? item.departure_requested_at : item.evacuation_arrived_at)}</td>
+                  <td className="px-3 py-3"><span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-bold text-blue-700">{tab === 'incoming' ? 'Route Active' : tab === 'outgoing' ? 'Leaving' : item.departure_confirmed_at ? 'Departed' : 'Inside Center'}</span></td>
                   <td className="px-3 py-3">{tab === 'incoming'
                     ? <button disabled={busyId === item.id} onClick={() => void mutate('arrival', 'Arrival confirmed.', item.id, item.evacuation_area_id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm Arrival</button>
                     : tab === 'outgoing' ? <button disabled={busyId === item.id} onClick={() => void mutate('departure', 'Departure confirmed.', item.id, item.evacuation_area_id)} className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm Departure</button>

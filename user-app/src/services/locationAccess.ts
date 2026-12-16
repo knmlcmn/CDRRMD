@@ -184,9 +184,11 @@ export async function watchLiveLocation(
 
   return Location.watchPositionAsync(
     {
-      accuracy: Location.Accuracy.Balanced,
+      accuracy: Location.Accuracy.High,
       timeInterval: 5000,
-      distanceInterval: 3,
+      // Keep time-based fixes flowing after the responder stops beside the
+      // resident so three distinct arrival samples can still be validated.
+      distanceInterval: 0,
       mayShowUserSettingsDialog: true,
     },
     (position) => onLocation(toLiveLocation(position)),

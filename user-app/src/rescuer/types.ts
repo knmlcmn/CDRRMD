@@ -27,6 +27,7 @@ export type Assignment = {
   assigned_at: string;
   responder_acknowledged_at: string | null;
   picked_up_at: string | null;
+  route_to_evacuation_at: string | null;
 };
 
 export type AssignmentHistory = {

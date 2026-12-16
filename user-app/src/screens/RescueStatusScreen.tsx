@@ -32,6 +32,7 @@ type RescueReport = {
   evacuation_latitude?: number | null;
   evacuation_longitude?: number | null;
   picked_up_at?: string | null;
+  route_to_evacuation_at?: string | null;
   dispatch_type?: 'barangay_responder' | 'cddrmd_backup' | null;
   rescuer_name?: string | null;
   responder_acknowledged_at?: string | null;
@@ -137,6 +138,7 @@ export default function RescueStatusScreen() {
         evacuation_latitude: optionalNumber(selected.evacuation_latitude),
         evacuation_longitude: optionalNumber(selected.evacuation_longitude),
         picked_up_at: selected.picked_up_at || null,
+        route_to_evacuation_at: selected.route_to_evacuation_at || null,
         dispatch_type: selected.dispatch_type || null,
         rescuer_name: selected.rescuer_name || null,
         responder_acknowledged_at: selected.responder_acknowledged_at || null,
@@ -191,7 +193,8 @@ export default function RescueStatusScreen() {
         && Number.isFinite(normalized.rescuer_latitude) && Number.isFinite(normalized.rescuer_longitude)
         ? { latitude: Number(normalized.rescuer_latitude), longitude: Number(normalized.rescuer_longitude) }
         : null;
-      const routeDestination = normalized.picked_up_at && designatedArea
+      const routingToEvacuation = Boolean(normalized.route_to_evacuation_at || normalized.picked_up_at);
+      const routeDestination = routingToEvacuation && designatedArea
         ? { latitude: designatedArea.latitude, longitude: designatedArea.longitude }
         : incidentPoint;
 
@@ -255,8 +258,9 @@ export default function RescueStatusScreen() {
   const hasDispatchedResponder = Boolean(report?.responder_acknowledged_at);
   const showLiveResponseDetails = status !== 'resolved';
   const showRouteMetrics = status === 'accepted' || status === 'in_progress';
-  const routeDistanceLabel = report?.picked_up_at ? 'Distance to evacuation center' : 'Rescue team distance';
-  const routeTimeLabel = report?.picked_up_at ? 'Estimated travel time to evacuation center' : 'Estimated rescue team arrival';
+  const routingToEvacuation = Boolean(report?.route_to_evacuation_at || report?.picked_up_at);
+  const routeDistanceLabel = routingToEvacuation ? 'Distance to evacuation center' : 'Rescue team distance';
+  const routeTimeLabel = routingToEvacuation ? 'Estimated travel time to evacuation center' : 'Estimated rescue team arrival';
 
   const progressRatio = useMemo(() => {
     if (status === 'accepted') {
@@ -301,10 +305,10 @@ export default function RescueStatusScreen() {
       : null
   ), [report?.latitude, report?.longitude]);
   const routeDestination = useMemo(() => (
-    report?.picked_up_at && Number.isFinite(report?.evacuation_latitude) && Number.isFinite(report?.evacuation_longitude)
+    routingToEvacuation && Number.isFinite(report?.evacuation_latitude) && Number.isFinite(report?.evacuation_longitude)
       ? { latitude: Number(report?.evacuation_latitude), longitude: Number(report?.evacuation_longitude) }
       : incidentLocation
-  ), [incidentLocation, report?.evacuation_latitude, report?.evacuation_longitude, report?.picked_up_at]);
+  ), [incidentLocation, report?.evacuation_latitude, report?.evacuation_longitude, routingToEvacuation]);
   const responderKind = report?.dispatch_type === 'cddrmd_backup' ? 'cddrmd' : 'barangay';
   const apiBaseUrl = String(api.defaults.baseURL || 'http://localhost:4000/api').replace(/\/$/, '');
   const trackerEvacuationAreas = useMemo(() => {
@@ -348,7 +352,8 @@ export default function RescueStatusScreen() {
     userLocation,
     report?.evacuation_area_id ?? null,
     Platform.OS === 'web',
-  ), [apiBaseUrl, incidentLocation, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, trackerEvacuationAreas, userLocation]);
+    routingToEvacuation,
+  ), [apiBaseUrl, incidentLocation, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, routingToEvacuation, trackerEvacuationAreas, userLocation]);
 
   const mapUpdate = useMemo(() => ({
     type: 'rescue-map-update',
@@ -362,10 +367,11 @@ export default function RescueStatusScreen() {
       ? report?.dispatch_type === 'cddrmd_backup' ? 'CDRRMD rescue team location' : 'Barangay rescue team location'
       : report?.dispatch_type === 'cddrmd_backup' ? 'Live CDRRMD Rescuer location' : 'Live Barangay Rescuer location',
     pickedUp: Boolean(report?.picked_up_at),
+    routingToEvacuation,
     responderKind,
     userLocation,
     recenterUserRequestId: recenterRequestId,
-  }), [incidentLocation, recenterRequestId, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, trackerEvacuationAreas, userLocation]);
+  }), [incidentLocation, recenterRequestId, report?.dispatch_type, report?.evacuation_area_id, report?.picked_up_at, reportCode, responderKind, responderLocation, routeCoordinates, routingToEvacuation, trackerEvacuationAreas, userLocation]);
 
   const recenterOnUser = useCallback(async () => {
     if (locatingUser) return;
