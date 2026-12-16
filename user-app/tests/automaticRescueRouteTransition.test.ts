@@ -33,10 +33,10 @@ test('route transition refreshes assignment state without claiming physical pick
   assert.match(assignments, /Rescue and arrival still require the existing physical confirmations/);
 });
 
-test('strict arrival validation reuses existing GPS cadence without adding another poller', () => {
+test('strict arrival validation requests navigation-grade Android fixes without adding another poller', () => {
   assert.match(locationAccess, /timeInterval: 5000/);
   assert.match(locationAccess, /distanceInterval: 0/);
-  assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.High/);
+  assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.BestForNavigation/);
   assert.match(assignments, /setInterval\(\(\) => void updateLocation\(false\), 10000\)/);
   assert.match(assignments, /fresh GPS fix with 10-meter accuracy or better/);
   assert.match(assignments, /consecutiveFixCount\}\/3 GPS fixes/);

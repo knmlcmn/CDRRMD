@@ -184,7 +184,11 @@ export async function watchLiveLocation(
 
   return Location.watchPositionAsync(
     {
-      accuracy: Location.Accuracy.High,
+      // Arrival validation intentionally keeps its 10 m accuracy ceiling.
+      // Ask Android for its navigation-grade provider so a stationary
+      // responder can produce fixes that meet that ceiling instead of
+      // repeatedly publishing High-mode fixes that the backend must reject.
+      accuracy: Location.Accuracy.BestForNavigation,
       timeInterval: 5000,
       // Keep time-based fixes flowing after the responder stops beside the
       // resident so three distinct arrival samples can still be validated.
