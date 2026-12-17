@@ -11,6 +11,10 @@ test('rescuer APK keeps the complete bottom navigation mounted outside changing 
   assert.match(portal, /<View style=\{styles\.content\}>\{content\}<\/View>[\s\S]*<View style=\{styles\.tabBar\}>/);
   assert.match(portal, /tabBar: \{ width: '100%', minHeight: 72, flexShrink: 0/);
   assert.doesNotMatch(portal, /tabBar: \{ position: 'absolute'/);
+  assert.match(portal, /iconWrap: \{[^\n]+backgroundColor: rescuerTheme\.colors\.navy900/);
+  assert.doesNotMatch(portal, /iconWrap: \{[^\n]+overflow: 'hidden'/);
+  assert.match(portal, /style=\{styles\.tabIcon\}/);
+  assert.match(portal, /tabIcon: \{ opacity: 1 \}/);
 });
 
 test('rescuer desktop account rows and header expand across the available width', async () => {
