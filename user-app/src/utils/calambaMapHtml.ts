@@ -1359,7 +1359,7 @@ export function buildCalambaMapHtml(
             ? '<strong>' + String(payload.responderLabel || 'Assigned responder').replace(/[&<>"']/g, function(char) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]; }) + '</strong><br/>Pickup zone validated; route to the evacuation center is active'
             : '<strong>' + String(payload.responderLabel || 'Closest responder base').replace(/[&<>"']/g, function(char) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]; }) + '</strong>');
         }
-        if (payload.userLocation && Number.isFinite(Number(payload.userLocation.latitude)) && Number.isFinite(Number(payload.userLocation.longitude))) {
+        if (!payload.pickedUp && !payload.routingToEvacuation && payload.userLocation && Number.isFinite(Number(payload.userLocation.latitude)) && Number.isFinite(Number(payload.userLocation.longitude))) {
           var currentUserLatitude = Number(payload.userLocation.latitude);
           var currentUserLongitude = Number(payload.userLocation.longitude);
           var matchesIncidentLocation = payload.incidentLocation

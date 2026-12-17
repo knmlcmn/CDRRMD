@@ -2270,8 +2270,13 @@ export function buildCalambaMapHtml(
 
       function renderIncidents() {
         var nextKeys = {};
+        var selectedRouteIsEvacuation = Boolean(
+          payload.pickedUp
+          || payload.routingToEvacuation
+          || (payload.mapBehavior && (payload.mapBehavior.pickedUp || payload.mapBehavior.routingToEvacuation))
+        );
         (payload.incidentPoints || []).forEach(function(point) {
-          if ((payload.pickedUp || (payload.mapBehavior && payload.mapBehavior.pickedUp)) && point.reportCode === payload.selectedReportCode) {
+          if (selectedRouteIsEvacuation && point.reportCode === payload.selectedReportCode) {
             return;
           }
           var lat = Number(point.latitude);
