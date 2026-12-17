@@ -6,6 +6,8 @@ const RESIDENT_ACCURACY_PENALTY_CAP_METERS = 50;
 const MIN_EFFECTIVE_ARRIVAL_RADIUS_METERS = 12;
 const UNCERTAINTY_RADIUS_WEIGHT = 0.2;
 const REQUIRED_CONSECUTIVE_FIXES = 1;
+const CROSS_DEVICE_MAX_RESPONDER_ACCURACY_METERS = 20;
+const CROSS_DEVICE_MAX_ARRIVAL_RADIUS_METERS = 30;
 
 function parseCapturedAt(value) {
   const numeric = Number(value);
@@ -89,13 +91,29 @@ function evaluateRouteArrival({
       ARRIVAL_RADIUS_METERS - combinedUncertaintyMeters * UNCERTAINTY_RADIUS_WEIGHT,
     ),
   );
-  const insideArrivalZone = distance <= effectiveArrivalRadiusMeters;
+  // A browser without satellite GPS can report a large accuracy radius even
+  // when its raw coordinate is close to a navigation-quality handset fix.
+  // Do not add that uncertainty to the arrival radius or substitute OSRM's
+  // snapped coordinate. Permit only a small, absolute raw-coordinate margin
+  // when the resident fix is explicitly coarse and the responder fix is
+  // navigation quality. Every freshness, dispatch, and coordinate check above
+  // still applies, and the hard cap never exceeds 30 metres.
+  const boundedCrossDeviceTolerance = Number.isFinite(residentAccuracy)
+    && residentAccuracy > MAX_ACCURACY_METERS
+    && accuracy <= CROSS_DEVICE_MAX_RESPONDER_ACCURACY_METERS
+    && distance <= CROSS_DEVICE_MAX_ARRIVAL_RADIUS_METERS;
+  const insideArrivalZone = distance <= effectiveArrivalRadiusMeters || boundedCrossDeviceTolerance;
+  const appliedArrivalRadiusMeters = boundedCrossDeviceTolerance
+    ? CROSS_DEVICE_MAX_ARRIVAL_RADIUS_METERS
+    : effectiveArrivalRadiusMeters;
 
   return {
     accepted: true,
     arrived: insideArrivalZone,
     resetConsecutive: !insideArrivalZone,
-    reason: insideArrivalZone ? 'inside-bounded-arrival-zone' : 'outside-bounded-arrival-zone',
+    reason: boundedCrossDeviceTolerance
+      ? 'inside-bounded-cross-device-zone'
+      : insideArrivalZone ? 'inside-bounded-arrival-zone' : 'outside-bounded-arrival-zone',
     observedAt: new Date(observedAtMs),
     latitude: latitudeValue,
     longitude: longitudeValue,
@@ -103,13 +121,16 @@ function evaluateRouteArrival({
     distanceMeters: distance,
     residentPenaltyMeters,
     combinedUncertaintyMeters,
-    effectiveArrivalRadiusMeters,
+    effectiveArrivalRadiusMeters: appliedArrivalRadiusMeters,
+    boundedCrossDeviceTolerance,
     consecutiveFixCount: insideArrivalZone ? 1 : 0,
   };
 }
 
 module.exports = {
   ARRIVAL_RADIUS_METERS,
+  CROSS_DEVICE_MAX_ARRIVAL_RADIUS_METERS,
+  CROSS_DEVICE_MAX_RESPONDER_ACCURACY_METERS,
   MAX_ACCURACY_METERS,
   MAX_OBSERVATION_AGE_MS,
   MIN_EFFECTIVE_ARRIVAL_RADIUS_METERS,

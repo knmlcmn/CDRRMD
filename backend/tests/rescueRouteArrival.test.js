@@ -5,6 +5,8 @@ const test = require('node:test');
 
 const {
   ARRIVAL_RADIUS_METERS,
+  CROSS_DEVICE_MAX_ARRIVAL_RADIUS_METERS,
+  CROSS_DEVICE_MAX_RESPONDER_ACCURACY_METERS,
   MAX_ACCURACY_METERS,
   MAX_OBSERVATION_AGE_MS,
   MIN_EFFECTIVE_ARRIVAL_RADIUS_METERS,
@@ -65,6 +67,43 @@ test('affected production overlap transitions immediately with its observed unce
   assert.equal(result.arrived, true);
   assert.equal(result.consecutiveFixCount, 1);
   assert.ok(Math.abs(result.effectiveArrivalRadiusMeters - 21.38539431703966) < 1e-9);
+});
+
+test('RPT-2026-000003 uses a bounded raw-coordinate fallback for coarse Web GPS', () => {
+  assert.equal(CROSS_DEVICE_MAX_RESPONDER_ACCURACY_METERS, 20);
+  assert.equal(CROSS_DEVICE_MAX_ARRIVAL_RADIUS_METERS, 30);
+
+  const productionCase = evaluateRouteArrival({
+    ...trusted,
+    latitude: 14.2054755,
+    longitude: 121.0959775,
+    residentAccuracyMeters: 149,
+    accuracyMeters: 15.36400032043457,
+    distanceMeters: 25.345390397501543,
+  });
+  assert.equal(productionCase.arrived, true);
+  assert.equal(productionCase.boundedCrossDeviceTolerance, true);
+  assert.equal(productionCase.effectiveArrivalRadiusMeters, 30);
+  assert.equal(productionCase.reason, 'inside-bounded-cross-device-zone');
+
+  assert.equal(evaluateRouteArrival({
+    ...trusted,
+    residentAccuracyMeters: 149,
+    accuracyMeters: 15.36400032043457,
+    distanceMeters: 30.001,
+  }).arrived, false);
+  assert.equal(evaluateRouteArrival({
+    ...trusted,
+    residentAccuracyMeters: 149,
+    accuracyMeters: 20.001,
+    distanceMeters: 25.345390397501543,
+  }).arrived, false);
+  assert.equal(evaluateRouteArrival({
+    ...trusted,
+    residentAccuracyMeters: 49,
+    accuracyMeters: 15,
+    distanceMeters: 25.345390397501543,
+  }).arrived, false);
 });
 
 test('stationary overlap remains valid at the gross-accuracy boundary without widening the zone', () => {
