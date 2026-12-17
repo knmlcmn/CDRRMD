@@ -99,6 +99,7 @@ export default function RescueStatusScreen() {
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locatingUser, setLocatingUser] = useState(false);
   const [recenterRequestId, setRecenterRequestId] = useState(0);
+  const [mapGestureActive, setMapGestureActive] = useState(false);
   const hasReportRef = useRef(false);
   const lastRouteKeyRef = useRef('');
   const syncInFlightRef = useRef(false);
@@ -405,7 +406,7 @@ export default function RescueStatusScreen() {
         </TouchableOpacity>
       } />
 
-      <ScrollView contentContainerStyle={[st.content, { paddingHorizontal: horizontalPadding }]}>
+      <ScrollView scrollEnabled={!mapGestureActive} contentContainerStyle={[st.content, { paddingHorizontal: horizontalPadding }]}>
         <Text style={st.pageTitle}>{Platform.OS === 'web' ? 'Your Rescue Request' : 'Rescue Request Status'}</Text>
         {error ? <Text style={st.errorText}>{error}</Text> : null}
 
@@ -430,7 +431,7 @@ export default function RescueStatusScreen() {
         {hasDispatchedResponder ? (
           <>
             <View style={st.mapCard}>
-              <PlatformMap key={reportId} html={mapHtml} baseUrl={apiBaseUrl} style={st.map} preserveState updateMessage={mapUpdate} />
+              <PlatformMap key={reportId} html={mapHtml} baseUrl={apiBaseUrl} style={st.map} preserveState updateMessage={mapUpdate} onGestureActiveChange={setMapGestureActive} />
               <TouchableOpacity
                 accessibilityLabel="Re-center map on your current location"
                 accessibilityRole="button"

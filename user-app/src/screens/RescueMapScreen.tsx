@@ -21,7 +21,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { api, assignAuthBarangayFromLocation, setApiAuthorizationToken } from '../services/api';
 import { fetchBestRoadRoute, fetchRoadRoute } from '../services/routingService';
 import { rankEligibleEvacuationCenters } from '../services/evacuationSelection';
-import { canReuseRescuePreviewLocation } from '../services/residentRescuePerformance';
+import { canReuseRescuePreviewLocation, loadRescueSubmissionPreflightConcurrently, waitForSubmissionFeedbackPaint } from '../services/residentRescuePerformance';
 import { loadSession } from '../services/session';
 import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout, WEB_DESKTOP_MAP_WIDTH } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
@@ -253,7 +253,7 @@ function buildLeafletHtml(
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     <style>
-      html,body,#map{margin:0;padding:0;width:100%;height:100%}
+      html,body,#map{margin:0;padding:0;width:100%;height:100%;overscroll-behavior:contain;touch-action:none}
       body{margin:0;padding:0;background:#eef2f7}
       .map-legend{
         background:rgba(255,255,255,.96);
@@ -1482,6 +1482,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
   const [routeEtaText, setRouteEtaText] = useState<string | null>(null);
   const [routeSource, setRouteSource] = useState<'osrm' | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [mapGestureActive, setMapGestureActive] = useState(false);
   const [routingRecommendation, setRoutingRecommendation] = useState(false);
   const [preliminaryArea, setPreliminaryArea] = useState<EvacuationArea | null>(null);
   const [rescueNotes, setRescueNotes] = useState('');
@@ -2030,13 +2031,23 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     let submissionBarangay = rescueBarangay;
     setSubmitting(true);
     try {
+      const sessionPromise = loadSession();
+      await waitForSubmissionFeedbackPaint();
       const locationResult = await requireEmergencyRoutingLocation(userLocation);
       if (!locationResult.ok) {
         showNotice('Location unavailable', locationResult.message);
         return;
       }
       const authoritativeLocation = locationResult.location;
-      const authoritativeBarangay = await resolveRoutingBarangay(authoritativeLocation);
+      const [authoritativeBarangay, latestAreas, routeResult, session] = await loadRescueSubmissionPreflightConcurrently(
+        () => resolveRoutingBarangay(authoritativeLocation),
+        () => loadEvacuationAreas(true, '', undefined, true),
+        () => fetchRoadRoute(authoritativeLocation, {
+          latitude: selectedArea.latitude,
+          longitude: selectedArea.longitude,
+        }, true, 3).then((route) => ({ route, error: false as const })).catch(() => ({ route: null, error: true as const })),
+        () => sessionPromise,
+      );
       if (!authoritativeBarangay) {
         showNotice('Barangay unavailable', 'Your current barangay could not be verified. Refresh your location and try again.');
         return;
@@ -2044,7 +2055,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       submissionLocation = authoritativeLocation;
       submissionBarangay = authoritativeBarangay;
 
-      const latestAreas = await loadEvacuationAreas(true, authoritativeBarangay, undefined, true);
       const refreshedSelected = latestAreas.find((area) => area.id === selectedArea.id);
       if (!refreshedSelected) {
         showNotice(
@@ -2088,13 +2098,20 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         return;
       }
 
-      let verifiedRoute;
-      try {
-        verifiedRoute = await fetchRoadRoute(authoritativeLocation, {
-          latitude: refreshedSelected.latitude,
-          longitude: refreshedSelected.longitude,
-        }, true, 3);
-      } catch {
+      let verifiedRoute = routeResult.route;
+      const destinationChanged = refreshedSelected.latitude !== selectedArea.latitude
+        || refreshedSelected.longitude !== selectedArea.longitude;
+      if (destinationChanged) {
+        try {
+          verifiedRoute = await fetchRoadRoute(authoritativeLocation, {
+            latitude: refreshedSelected.latitude,
+            longitude: refreshedSelected.longitude,
+          }, true, 3);
+        } catch {
+          verifiedRoute = null;
+        }
+      }
+      if (!verifiedRoute || (!destinationChanged && routeResult.error)) {
         showNotice(
           Platform.OS === 'web' ? 'Route could not be checked' : 'Road routing unavailable',
           Platform.OS === 'web' ? 'We could not confirm the road route. Find the route again before sending your request.' : 'The selected evacuation route could not be verified. Recalculate the route before submitting.',
@@ -2107,7 +2124,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       setRouteSource('osrm');
 
       const locationText = `Lat ${authoritativeLocation.latitude.toFixed(6)}, Lng ${authoritativeLocation.longitude.toFixed(6)}`;
-      const session = await loadSession();
       const token = String(session?.token || '').trim();
       if (!token) {
         showNotice('Session expired', 'Please log in again before submitting a rescue request.');
@@ -2153,8 +2169,6 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       setRouteDistanceKm(null);
       setRouteEtaText(null);
       setRouteSource(null);
-      await loadRecentRescueRecords();
-
       showNotice('Request submitted', hasVerifiedAlertProof
         ? Platform.OS === 'web'
           ? 'Your request was sent. The official flood warning confirmed your situation, so no photo was needed.'
@@ -2162,6 +2176,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         : Platform.OS === 'web'
           ? 'Your rescue request and photo were sent.'
           : 'Your rescue request has been submitted with image proof.');
+      void loadRecentRescueRecords();
     } catch (err: any) {
       const status = Number(err?.response?.status || 0);
       const errorCode = String(err?.response?.data?.code || '');
@@ -2225,7 +2240,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       {noticeModal}
       <DashboardHeader />
 
-      <ScrollView contentContainerStyle={[st.scrollContent, {
+      <ScrollView scrollEnabled={!mapGestureActive} contentContainerStyle={[st.scrollContent, {
         paddingHorizontal: horizontalPadding,
         maxWidth: isWebDesktop ? WEB_DESKTOP_MAP_WIDTH : MAX_MAP_CONTENT_WIDTH,
       }]}>
@@ -2251,7 +2266,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
           aspectRatio: undefined,
         }]}>
           {!isMapFullscreen && mapVisualReady && mapHtml
-            ? <PlatformMap style={st.map} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} />
+            ? <PlatformMap style={st.map} html={mapHtml} baseUrl={apiBaseUrl} onMessage={handleMapMessage} preserveState updateMessage={mapUpdateMessage} onGestureActiveChange={setMapGestureActive} />
             : <View style={[st.map, st.mapPlaceholder]}>
                 <ActivityIndicator size="small" color="#0d3558" />
                 <Text style={st.mapPlaceholderTitle}>Preparing rescue map</Text>

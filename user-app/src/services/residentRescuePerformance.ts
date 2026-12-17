@@ -45,3 +45,22 @@ export function loadRescueValidationConcurrently<TBarangay, TAreas>(
 ) {
   return Promise.all([loadBarangay(), loadAreas()]);
 }
+
+export function loadRescueSubmissionPreflightConcurrently<TBarangay, TAreas, TRoute, TSession>(
+  loadBarangay: () => Promise<TBarangay>,
+  loadAreas: () => Promise<TAreas>,
+  loadRoute: () => Promise<TRoute>,
+  loadCurrentSession: () => Promise<TSession>,
+) {
+  return Promise.all([loadBarangay(), loadAreas(), loadRoute(), loadCurrentSession()]);
+}
+
+export function waitForSubmissionFeedbackPaint() {
+  return new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve());
+      return;
+    }
+    setTimeout(resolve, 0);
+  });
+}

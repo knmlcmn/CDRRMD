@@ -55,7 +55,7 @@ test('the original below-map records reuse the lightweight summary and existing 
   assert.match(rescueRequest, /item\?\.report_type == null \|\| String\(item\.report_type\)\.toLowerCase\(\) === 'rescue'/);
   assert.match(rescueRequest, /Recent Rescue Requests/);
   assert.match(rescueRequest, /recentRescueRecords\.map/);
-  assert.match(rescueRequest, /await loadRecentRescueRecords\(\)/);
+  assert.match(rescueRequest, /void loadRecentRescueRecords\(\)/);
   assert.match(rescueRequest, /item\.responder_acknowledged_at \|\| null/);
   assert.match(rescueRequest, /requestStarted \? 4_000 : hasOpenRescueRequest \? 4_000 : 30_000/);
 });

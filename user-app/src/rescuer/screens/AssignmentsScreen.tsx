@@ -49,6 +49,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
   const [recenterRequestId, setRecenterRequestId] = useState(0);
   const [mapFullscreen, setMapFullscreen] = useState(false);
   const [forecastOverlayVisible, setForecastOverlayVisible] = useState(false);
+  const [mapGestureActive, setMapGestureActive] = useState(false);
   const [error, setError] = useState('');
   const [locationError, setLocationError] = useState('');
   const [notice, setNotice] = useState('');
@@ -423,7 +424,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
 
   const subtitle = role === 'barangay_rescuer' ? 'Barangay incidents and live routing' : 'CDRRMD backup incidents and live routing';
   return (
-    <RescuerScreen title={role === 'barangay_rescuer' ? 'Barangay Rescue Assignments' : 'CDRRMD Backup Assignments'} subtitle={subtitle} refreshing={loading} onRefresh={() => void refresh()}>
+    <RescuerScreen title={role === 'barangay_rescuer' ? 'Barangay Rescue Assignments' : 'CDRRMD Backup Assignments'} subtitle={subtitle} refreshing={loading} onRefresh={() => void refresh()} scrollEnabled={!mapGestureActive}>
       <ErrorMessage message={error} />
       <ErrorMessage message={locationError} />
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
@@ -438,6 +439,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
           baseUrl={mapBaseUrl}
           preserveState
           updateMessage={mapUpdate}
+          onGestureActiveChange={setMapGestureActive}
         /> : <EmptyState loading message={areasLoaded ? 'Waiting for your current location…' : 'Loading rescue map…'} />}
         <TouchableOpacity accessibilityLabel="Open map full screen" onPress={() => { setForecastOverlayVisible(false); setMapFullscreen(true); }} style={styles.fullscreenButton}>
           <MaterialCommunityIcons name="fullscreen" size={22} color="#ffffff" />
@@ -491,7 +493,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       </Modal>
 
       <Modal visible={Boolean(newAssignment)} transparent animationType="slide" onRequestClose={() => setDismissedAlertId(newAssignment?.backup_request_id || null)}>
-        <View style={styles.modalBackdrop}><View style={styles.modalCard}><ScrollView contentContainerStyle={styles.modalScroll}>
+        <View style={styles.modalBackdrop}><View style={styles.modalCard}><ScrollView scrollEnabled={!mapGestureActive} contentContainerStyle={styles.modalScroll}>
           <Text style={styles.alertLabel}>NEW {role === 'barangay_rescuer' ? 'BARANGAY' : 'CDRRMD'} ASSIGNMENT</Text>
           <Text style={styles.modalTitle}>{newAssignment?.reporter_name || 'Resident Rescue Request'}</Text>
           {newAssignment ? <>
@@ -504,7 +506,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
             <DetailRow label="Barangay" value={newAssignment.assigned_barangay} />
             <DetailRow label="Evacuation" value={newAssignment.evacuation_area_name || 'Nearest available center'} />
             <DetailRow label="Shortest route" value={alertRoute.distanceKm != null && alertRoute.etaMinutes != null ? `${alertRoute.distanceKm.toFixed(2)} km · about ${alertRoute.etaMinutes} min` : 'Calculating…'} />
-            {location && alertDestination && !mapFullscreen ? <View style={styles.alertMap}><PlatformMap key={newAssignment.backup_request_id} html={alertMapHtml} baseUrl={mapBaseUrl} preserveState updateMessage={{ type: 'rescue-map-update', responderLocation: location, routeCoordinates: alertRoute.routeCoordinates, incidentLocation: alertDestination, selectedReportCode: newAssignment.report_code, incidentPoints: [{ reportCode: newAssignment.report_code, ...alertDestination, status: 'pending', reportType: 'rescue' }], pickedUp: false, responderKind: role === 'barangay_rescuer' ? 'barangay' : 'cddrmd' }} /></View> : <View style={styles.alertMap}><EmptyState loading message={mapFullscreen ? 'Close the full-screen map to view the assignment preview.' : 'Waiting for GPS…'} /></View>}
+            {location && alertDestination && !mapFullscreen ? <View style={styles.alertMap}><PlatformMap key={newAssignment.backup_request_id} html={alertMapHtml} baseUrl={mapBaseUrl} preserveState updateMessage={{ type: 'rescue-map-update', responderLocation: location, routeCoordinates: alertRoute.routeCoordinates, incidentLocation: alertDestination, selectedReportCode: newAssignment.report_code, incidentPoints: [{ reportCode: newAssignment.report_code, ...alertDestination, status: 'pending', reportType: 'rescue' }], pickedUp: false, responderKind: role === 'barangay_rescuer' ? 'barangay' : 'cddrmd' }} onGestureActiveChange={setMapGestureActive} /></View> : <View style={styles.alertMap}><EmptyState loading message={mapFullscreen ? 'Close the full-screen map to view the assignment preview.' : 'Waiting for GPS…'} /></View>}
             <Text style={styles.modalCode}>{newAssignment.report_code}</Text>
             <View style={styles.modalActions}>
               <PrimaryButton disabled={busy || !location} label={busy ? 'Confirming…' : location ? 'Confirm Dispatch' : 'Waiting for GPS…'} onPress={() => void dispatch(newAssignment)} />

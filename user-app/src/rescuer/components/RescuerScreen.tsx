@@ -22,12 +22,14 @@ export function RescuerScreen({
   children,
   refreshing = false,
   onRefresh,
+  scrollEnabled = true,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
+  scrollEnabled?: boolean;
 }) {
   return (
     <View style={styles.root}>
@@ -37,6 +39,7 @@ export function RescuerScreen({
         <Text style={styles.subtitle}>{subtitle}</Text>
       </View>
       <ScrollView
+        scrollEnabled={scrollEnabled}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"

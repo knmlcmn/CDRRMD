@@ -19,6 +19,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { api } from '../services/api';
 import { loadSession, SessionUser } from '../services/session';
 import { useResponsiveLayout } from '../utils/responsive';
+import { waitForSubmissionFeedbackPaint } from '../services/residentRescuePerformance';
 
 function generateReportId() {
   const num = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
@@ -111,6 +112,7 @@ export default function ReportFloodScreen() {
     setSubmitting(true);
 
     try {
+      await waitForSubmissionFeedbackPaint();
       const parsed = String(location).match(/(-?\d+(?:\.\d+)?)\s*,?\s*(-?\d+(?:\.\d+)?)/);
       const fallbackLatitude = parsed ? Number(parsed[1]) : null;
       const fallbackLongitude = parsed ? Number(parsed[2]) : null;

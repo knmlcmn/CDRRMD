@@ -47,8 +47,9 @@ test('rescuer fullscreen mode excludes embedded and assignment-preview WebViews'
 test('rescue submission revalidates location, barangay, capacity, and road route', () => {
   assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(userLocation\)/);
   assert.match(rescueSource, /handleSubmitRescue[\s\S]*resolveRoutingBarangay\(authoritativeLocation\)/);
-  assert.match(rescueSource, /loadEvacuationAreas\(true, authoritativeBarangay, undefined, true\)/);
-  assert.match(rescueSource, /verifiedRoute = await fetchRoadRoute/);
+  assert.match(rescueSource, /loadRescueSubmissionPreflightConcurrently\(/);
+  assert.match(rescueSource, /loadEvacuationAreas\(true, '', undefined, true\)/);
+  assert.match(rescueSource, /fetchRoadRoute\(authoritativeLocation/);
 });
 
 test('route preview overlaps independent work and only reuses a strict valid fix', () => {

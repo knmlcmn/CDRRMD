@@ -79,7 +79,7 @@ export function buildCalambaMapHtml(
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     <style>
-      html, body, #map { margin: 0; width: 100%; height: 100%; }
+      html, body, #map { margin: 0; width: 100%; height: 100%; overscroll-behavior: contain; touch-action: none; }
       body { background: #163047; }
       .map-legend {
         background: rgba(255, 255, 255, 0.96);

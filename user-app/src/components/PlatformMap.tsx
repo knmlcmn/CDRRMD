@@ -16,6 +16,7 @@ type PlatformMapProps = {
   onMessage?: (data: string) => void;
   preserveState?: boolean;
   updateMessage?: object | null;
+  onGestureActiveChange?: (active: boolean) => void;
 };
 
 export default function PlatformMap({
@@ -25,6 +26,7 @@ export default function PlatformMap({
   onMessage,
   preserveState = false,
   updateMessage = null,
+  onGestureActiveChange,
 }: PlatformMapProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const webViewRef = useRef<WebView>(null);
@@ -97,11 +99,17 @@ export default function PlatformMap({
           srcDoc={renderedHtml}
           allow="geolocation"
           onLoad={handleLoaded}
+          onPointerDown={() => onGestureActiveChange?.(true)}
+          onPointerUp={() => onGestureActiveChange?.(false)}
+          onPointerCancel={() => onGestureActiveChange?.(false)}
+          onPointerLeave={() => onGestureActiveChange?.(false)}
           style={{
             width: '100%',
             height: '100%',
             border: 'none',
             display: 'block',
+            touchAction: 'none',
+            overscrollBehavior: 'contain',
           }}
         />
       </View>
@@ -118,10 +126,15 @@ export default function PlatformMap({
         domStorageEnabled
         scrollEnabled={false}
         bounces={false}
+        nestedScrollEnabled
+        overScrollMode="never"
         setBuiltInZoomControls={false}
         mixedContentMode="always"
         onMessage={handleNativeMessage}
         onLoadEnd={handleLoaded}
+        onTouchStart={() => onGestureActiveChange?.(true)}
+        onTouchEnd={() => onGestureActiveChange?.(false)}
+        onTouchCancel={() => onGestureActiveChange?.(false)}
         style={styles.webView}
       />
     </View>

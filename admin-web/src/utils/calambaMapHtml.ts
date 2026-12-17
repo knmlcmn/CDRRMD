@@ -95,7 +95,7 @@ export function buildCalambaMapHtml(
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     ${navigationRotationEnabled ? '<link rel="stylesheet" href="https://unpkg.com/@tomickigrzegorz/leaflet-rotate@0.3.0/dist/leaflet-rotate.css" crossorigin="" />' : ''}
     <style>
-      html, body, #map { margin: 0; width: 100%; height: 100%; }
+      html, body, #map { margin: 0; width: 100%; height: 100%; overscroll-behavior: contain; touch-action: none; }
       body { background: #163047; }
       :root { --lrc-control-size: 42px; }
       .map-legend {
