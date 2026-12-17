@@ -9,7 +9,7 @@ const {
 } = require('../services/evacuationRoutingService');
 const { loadHardwareSensorSnapshot } = require('../services/hardwareSensorService');
 const { listVisibleLiveRescuers } = require('../services/rescuerPresenceService');
-const { evaluateRouteArrival } = require('../services/rescueRouteArrivalService');
+const { evaluateRouteArrival, resolveObservedAtMs } = require('../services/rescueRouteArrivalService');
 
 function requireRole(req, role) {
   if (req.user?.role !== role) {
@@ -474,7 +474,9 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
         )
       : Number.POSITIVE_INFINITY;
     const arrival = evaluateRouteArrival({
+      nowMs: observation.receivedAtMs,
       capturedAt: observation.capturedAt,
+      observationAgeMs: observation.observationAgeMs,
       accuracyMeters: observation.accuracyMeters,
       distanceMeters: incidentDistance,
       residentAccuracyMeters: assignment.incident_accuracy_m,
@@ -517,19 +519,24 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
 
 async function updateMyLocation(req, res) {
   const scope = responseScope(req);
+  const receivedAtMs = Date.now();
   const latitude = Number(req.body?.latitude);
   const longitude = Number(req.body?.longitude);
   const accuracyMeters = Number(req.body?.accuracyMeters);
   const capturedAt = req.body?.capturedAt;
-  const hasCapturedAt = Object.prototype.hasOwnProperty.call(req.body || {}, 'capturedAt');
-  const capturedAtMs = Number.isFinite(Number(capturedAt))
-    ? Number(capturedAt)
-    : Date.parse(String(capturedAt || ''));
+  const observationAgeMs = req.body?.observationAgeMs;
+  const hasObservationTime = Object.prototype.hasOwnProperty.call(req.body || {}, 'observationAgeMs')
+    || Object.prototype.hasOwnProperty.call(req.body || {}, 'capturedAt');
   // Legacy deployed clients did not send capture time. Preserve their receipt-
   // time behavior, but never turn an explicitly stale/future/invalid timestamp
   // into a fresh dispatch coordinate.
-  const locationObservedAt = hasCapturedAt
-    ? (Number.isFinite(capturedAtMs) ? new Date(capturedAtMs) : new Date(0))
+  const normalizedObservedAtMs = resolveObservedAtMs({
+    nowMs: receivedAtMs,
+    capturedAt,
+    observationAgeMs,
+  });
+  const locationObservedAt = hasObservationTime
+    ? (Number.isFinite(normalizedObservedAtMs) ? new Date(normalizedObservedAtMs) : new Date(0))
     : null;
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
     || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
@@ -540,7 +547,7 @@ async function updateMyLocation(req, res) {
   const plannedEvacuationAreas = await planEvacuationRoutingForLocation(
     scope,
     req.user.userId,
-    { latitude, longitude, accuracyMeters, capturedAt },
+    { latitude, longitude, accuracyMeters, capturedAt, observationAgeMs, receivedAtMs },
   );
   const client = await pool.connect();
   try {
@@ -595,7 +602,9 @@ async function updateMyLocation(req, res) {
 
     if (!wasRoutingToEvacuation && assignment.status === 'accepted') {
       routeArrival = evaluateRouteArrival({
+        nowMs: receivedAtMs,
         capturedAt,
+        observationAgeMs,
         accuracyMeters,
         distanceMeters: incidentDistanceMeters,
         residentAccuracyMeters: assignment.incident_accuracy_m,

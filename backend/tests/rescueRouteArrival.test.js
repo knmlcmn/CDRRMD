@@ -12,6 +12,7 @@ const {
   RESIDENT_ACCURACY_PENALTY_CAP_METERS,
   UNCERTAINTY_RADIUS_WEIGHT,
   evaluateRouteArrival,
+  resolveObservedAtMs,
 } = require('../src/services/rescueRouteArrivalService');
 
 const now = Date.parse('2026-12-16T04:00:30.000Z');
@@ -95,6 +96,37 @@ test('stale, grossly inaccurate, future, pre-dispatch, and invalid fixes are rej
   }).reason, 'pre-dispatch-fix');
   assert.equal(evaluateRouteArrival({ ...trusted, latitude: 91, distanceMeters: 0 }).reason, 'invalid-fix');
   assert.equal(evaluateRouteArrival({ ...trusted, distanceMeters: -1 }).reason, 'invalid-fix');
+});
+
+test('same-device observation age avoids cross-device wall-clock rejection without relaxing safety bounds', () => {
+  const laptopClockAheadMs = 90_000;
+  const result = evaluateRouteArrival({
+    ...trusted,
+    capturedAt: now + laptopClockAheadMs,
+    observationAgeMs: 1_000,
+    distanceMeters: 0.5502030953065881,
+    accuracyMeters: 12.123000144958496,
+    residentAccuracyMeters: 13.404000282287598,
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(result.arrived, true);
+  assert.equal(result.observedAt.getTime(), now - 1_000);
+  assert.equal(result.effectiveArrivalRadiusMeters, 25 - Math.hypot(
+    12.123000144958496,
+    13.404000282287598,
+  ) * UNCERTAINTY_RADIUS_WEIGHT);
+
+  assert.equal(evaluateRouteArrival({
+    ...trusted,
+    capturedAt: now + laptopClockAheadMs,
+    observationAgeMs: MAX_OBSERVATION_AGE_MS + 1,
+    distanceMeters: 0,
+  }).reason, 'stale-or-future-fix');
+  assert.equal(resolveObservedAtMs({
+    nowMs: now,
+    capturedAt: now + laptopClockAheadMs,
+    observationAgeMs: -1,
+  }), Number.NaN);
 });
 
 test('route phase is persisted independently and does not confirm pickup or rescue status', () => {

@@ -38,6 +38,10 @@ export function sendHeartbeat() {
 }
 
 export function updateResponderLocation(location: LiveLocation) {
+  const capturedAt = Number(location.capturedAt);
+  const observationAgeMs = Number.isFinite(capturedAt)
+    ? Math.max(0, Date.now() - capturedAt)
+    : undefined;
   return api.patch<{
     backupRequestId?: number;
     routeTransitioned?: boolean;
@@ -56,6 +60,7 @@ export function updateResponderLocation(location: LiveLocation) {
     longitude: location.longitude,
     accuracyMeters: location.accuracyMeters,
     capturedAt: location.capturedAt,
+    observationAgeMs,
   });
 }
 

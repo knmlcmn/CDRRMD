@@ -16,6 +16,7 @@ const canonicalResponderMap = fs.readFileSync(path.join(root, '../admin-web/src/
 test('web and Android submit GPS quality metadata used by arrival validation', () => {
   assert.match(service, /accuracyMeters: location\.accuracyMeters/);
   assert.match(service, /capturedAt: location\.capturedAt/);
+  assert.match(service, /const observationAgeMs = Number\.isFinite\(capturedAt\)[\s\S]*Math\.max\(0, Date\.now\(\) - capturedAt\)/);
   assert.match(assignments, /updateResponderLocation\(nextLocation\)/);
   assert.match(rescueRequest, /locationCapturedAt: authoritativeLocation\.capturedAt/);
   assert.match(rescueRequest, /locationAccuracyMeters: authoritativeLocation\.accuracyMeters/);

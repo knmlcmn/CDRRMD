@@ -14,9 +14,23 @@ function parseCapturedAt(value) {
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
+function resolveObservedAtMs({ nowMs, capturedAt, observationAgeMs }) {
+  const ageWasSupplied = observationAgeMs !== null
+    && observationAgeMs !== undefined
+    && observationAgeMs !== '';
+  if (ageWasSupplied) {
+    const age = Number(observationAgeMs);
+    return Number.isFinite(age) && age >= 0
+      ? nowMs - age
+      : Number.NaN;
+  }
+  return parseCapturedAt(capturedAt);
+}
+
 function evaluateRouteArrival({
   nowMs = Date.now(),
   capturedAt,
+  observationAgeMs,
   accuracyMeters,
   distanceMeters,
   residentAccuracyMeters,
@@ -24,7 +38,11 @@ function evaluateRouteArrival({
   latitude,
   longitude,
 }) {
-  const observedAtMs = parseCapturedAt(capturedAt);
+  // Browser and handset wall clocks can differ even when the devices are
+  // physically together. Prefer the sample age measured on the originating
+  // device, then anchor it to server receipt time. Installed legacy clients
+  // retain the timestamp path until they receive the OTA update.
+  const observedAtMs = resolveObservedAtMs({ nowMs, capturedAt, observationAgeMs });
   const acknowledgedAtMs = Date.parse(String(acknowledgedAt || ''));
   const accuracy = Number(accuracyMeters);
   const distance = Number(distanceMeters);
@@ -99,4 +117,5 @@ module.exports = {
   RESIDENT_ACCURACY_PENALTY_CAP_METERS,
   UNCERTAINTY_RADIUS_WEIGHT,
   evaluateRouteArrival,
+  resolveObservedAtMs,
 };
