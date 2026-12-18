@@ -39,19 +39,24 @@ export function AuthShell({
   const stackedTabletLogin = !splitLogin && width >= 600;
   const compactLogin = width < 380 || height < 700;
   const shortLogin = !splitLogin && height < 560;
-  const loginHeroWidth = Math.round(width * (width >= 1280 ? 0.56 : 0.52));
-  const curveTopX = loginHeroWidth * 0.68;
-  const curveMiddleX = loginHeroWidth * 0.74;
+  const sourcePhotoAspectRatio = 1337 / 1177;
+  const fullPhotoWidth = height * sourcePhotoAspectRatio;
+  const loginHeroWidth = Math.round(narrowSplitLogin ? width * 0.52 : Math.min(width * 0.72, fullPhotoWidth));
+  const showFullPhoto = !narrowSplitLogin && fullPhotoWidth <= width * 0.72;
+  const loginCardWidth = Math.round(narrowSplitLogin ? Math.min(430, width * 0.42) : Math.min(620, width * 0.37));
+  const curveTopX = loginHeroWidth * 0.62;
+  const curveMiddleX = loginHeroWidth * 0.72;
+  const curveBottomX = loginHeroWidth * 0.94;
   const loginHeroCurve = [
     `M 0 0 H ${curveTopX}`,
-    `C ${loginHeroWidth * 0.98} ${height * 0.12}, ${loginHeroWidth * 0.98} ${height * 0.38}, ${curveMiddleX} ${height * 0.5}`,
-    `C ${loginHeroWidth * 0.5} ${height * 0.62}, ${loginHeroWidth * 0.5} ${height * 0.88}, ${curveTopX} ${height}`,
+    `C ${loginHeroWidth * 0.8} ${height * 0.12}, ${loginHeroWidth * 0.82} ${height * 0.38}, ${curveMiddleX} ${height * 0.5}`,
+    `C ${loginHeroWidth * 0.6} ${height * 0.61}, ${loginHeroWidth * 0.7} ${height * 0.82}, ${curveBottomX} ${height}`,
     'H 0 Z',
   ].join(' ');
   const loginDividerCurve = [
     `M ${curveTopX} 0`,
-    `C ${loginHeroWidth * 0.98} ${height * 0.12}, ${loginHeroWidth * 0.98} ${height * 0.38}, ${curveMiddleX} ${height * 0.5}`,
-    `C ${loginHeroWidth * 0.5} ${height * 0.62}, ${loginHeroWidth * 0.5} ${height * 0.88}, ${curveTopX} ${height}`,
+    `C ${loginHeroWidth * 0.8} ${height * 0.12}, ${loginHeroWidth * 0.82} ${height * 0.38}, ${curveMiddleX} ${height * 0.5}`,
+    `C ${loginHeroWidth * 0.6} ${height * 0.61}, ${loginHeroWidth * 0.7} ${height * 0.82}, ${curveBottomX} ${height}`,
   ].join(' ');
 
   if (loginDesign) {
@@ -77,9 +82,9 @@ export function AuthShell({
                   href={require('../../assets/calamba-city-hall-login.jpg')}
                   width={loginHeroWidth}
                   height={height}
-                  preserveAspectRatio="xMidYMid slice"
+                  preserveAspectRatio={showFullPhoto ? 'xMidYMid meet' : 'xMidYMid slice'}
                 />
-                <Path d={loginHeroCurve} fill="rgba(2, 36, 70, 0.27)" />
+                <Path d={loginHeroCurve} fill="rgba(2, 36, 70, 0.13)" />
               </G>
               <Path d={loginDividerCurve} fill="none" stroke="#082f55" strokeWidth={18} />
               <Path d={loginDividerCurve} fill="none" stroke="#f2c43d" strokeWidth={10} />
@@ -93,7 +98,7 @@ export function AuthShell({
           <View pointerEvents="none" style={[styles.heroContour, styles.heroContourOne]} />
           <View pointerEvents="none" style={[styles.heroContour, styles.heroContourTwo]} />
           <View style={[styles.loginBrandRow, compactLogin && styles.loginBrandRowCompact, shortLogin && styles.loginBrandRowShort]}>
-            <Image source={require('../../assets/cdrrmd-logo.png')} style={[styles.loginSeal, compactLogin && styles.loginSealCompact]} />
+            <Image source={require('../../assets/cdrrmd-logo-transparent.png')} style={[styles.loginSeal, compactLogin && styles.loginSealCompact]} />
             <View style={styles.loginBrandRule} />
             <View>
               <Text style={[styles.loginBrand, compactLogin && styles.loginBrandCompact]}>CDRRMD</Text>
@@ -107,7 +112,7 @@ export function AuthShell({
           <View pointerEvents="none" style={[styles.paneContour, styles.paneContourTopInner]} />
           <View pointerEvents="none" style={[styles.paneContour, styles.paneContourBottom]} />
           <View pointerEvents="none" style={[styles.paneContour, styles.paneContourBottomInner]} />
-          <View style={[styles.loginCard, splitLogin && styles.loginCardSplit, narrowSplitLogin && styles.loginCardNarrowSplit, compactLogin && styles.loginCardCompact]}>
+          <View style={[styles.loginCard, splitLogin && styles.loginCardSplit, splitLogin && { width: loginCardWidth }, narrowSplitLogin && styles.loginCardNarrowSplit, compactLogin && styles.loginCardCompact]}>
             <View style={styles.loginHeading}>
               <View style={[styles.loginHeadingIcon, compactLogin && styles.loginHeadingIconCompact]}>
                 <MaterialCommunityIcons name="shield-check-outline" size={compactLogin ? 23 : 29} color="#075b9e" />
@@ -174,13 +179,13 @@ export function AuthShell({
 
 const styles = StyleSheet.create({
   loginRoot: { flex: 1, minHeight: 0, backgroundColor: '#eaf6ff' },
-  loginRootSplit: { flexDirection: 'row' },
+  loginRootSplit: { position: 'relative' },
   loginHero: { position: 'relative', overflow: 'hidden', zIndex: 2 },
-  loginHeroSplit: { minHeight: '100%', overflow: 'visible' },
+  loginHeroSplit: { position: 'absolute', left: 0, top: 0, bottom: 0, minHeight: '100%', overflow: 'visible' },
   loginHeroStacked: { width: '100%', borderBottomRightRadius: 150, borderBottomWidth: 8, borderBottomColor: '#f2c43d' },
   loginHeroSvg: { ...StyleSheet.absoluteFillObject },
   loginHeroImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  loginHeroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(2, 36, 70, 0.25)' },
+  loginHeroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(2, 36, 70, 0.13)' },
   heroContour: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(172, 221, 252, 0.27)', borderRadius: 999 },
   heroContourOne: { width: 300, height: 180, right: 18, top: -102, transform: [{ rotate: '18deg' }] },
   heroContourTwo: { width: 245, height: 142, right: 58, top: -82, transform: [{ rotate: '18deg' }] },
@@ -195,7 +200,7 @@ const styles = StyleSheet.create({
   loginBrandSub: { color: '#fff', marginTop: 3, fontSize: 16, lineHeight: 19, fontWeight: '600', letterSpacing: 5.5 },
   loginBrandSubCompact: { marginTop: 1, fontSize: 9, lineHeight: 12, letterSpacing: 3.1 },
   loginPane: { position: 'relative', flex: 1, minHeight: 0, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 22, overflow: 'hidden', backgroundColor: '#eaf6ff' },
-  loginPaneSplit: { paddingHorizontal: 54, paddingVertical: 40 },
+  loginPaneSplit: { width: '100%', alignItems: 'flex-end', paddingLeft: 24, paddingRight: 54, paddingVertical: 40 },
   loginPaneNarrowSplit: { paddingHorizontal: 24, paddingVertical: 24 },
   loginPaneStackedTablet: { justifyContent: 'flex-start', paddingTop: 56 },
   loginPaneCompact: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10 },
@@ -205,7 +210,7 @@ const styles = StyleSheet.create({
   paneContourBottom: { width: 430, height: 210, right: -105, bottom: -128, transform: [{ rotate: '-9deg' }] },
   paneContourBottomInner: { width: 350, height: 164, right: -58, bottom: -105, transform: [{ rotate: '-9deg' }] },
   loginCard: { width: '100%', maxWidth: 720, maxHeight: '100%', minHeight: 0, alignSelf: 'center', padding: 24, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(185, 211, 229, 0.9)', backgroundColor: 'rgba(255,255,255,0.96)', shadowColor: '#063b67', shadowOpacity: 0.2, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
-  loginCardSplit: { paddingHorizontal: 38, paddingTop: 34, paddingBottom: 30, borderRadius: 30 },
+  loginCardSplit: { maxWidth: 600, alignSelf: 'flex-end', paddingHorizontal: 38, paddingTop: 34, paddingBottom: 30, borderRadius: 30 },
   loginCardNarrowSplit: { paddingHorizontal: 26, paddingTop: 28, paddingBottom: 26, borderRadius: 26 },
   loginCardCompact: { padding: 17, borderRadius: 20 },
   loginHeading: { flexDirection: 'row', alignItems: 'center', gap: 16 },
