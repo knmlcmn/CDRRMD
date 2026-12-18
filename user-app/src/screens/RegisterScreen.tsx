@@ -169,7 +169,7 @@ export default function RegisterScreen({ onRegisterSuccess, onShowLogin }: Props
   }
 
   return (
-    <AuthShell desktopContentMaxWidth={720} title="Create a resident account" subtitle="Registration is for residents. Responder accounts remain provisioned by authorized personnel.">
+    <AuthShell approvedDesign desktopContentMaxWidth={720} title="Create a resident account" subtitle="Registration is for residents. Responder accounts remain provisioned by authorized personnel.">
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           style={styles.scrollView}
@@ -179,7 +179,7 @@ export default function RegisterScreen({ onRegisterSuccess, onShowLogin }: Props
           bounces={false}
           showsVerticalScrollIndicator
         >
-          <View style={[styles.form, isWebDesktop && styles.formWide]}>
+          <View style={[styles.form, styles.formApproved, isWebDesktop && styles.formWide, isWebDesktop && styles.formWideApproved]}>
             <Text style={styles.sectionLabel}>Resident information</Text>
 
             <Field icon="account-outline" value={username} onChangeText={setUsername} placeholder="Username" autoCapitalize="none" />
@@ -277,7 +277,9 @@ const styles = StyleSheet.create({
   scrollView: { flex: 1, minHeight: 0 },
   scroll: { flexGrow: 1, justifyContent: 'flex-start', paddingBottom: 24 },
   form: { alignSelf: 'stretch', padding: 18, borderRadius: 18, backgroundColor: authColors.white, borderWidth: 1, borderColor: authColors.border, shadowColor: authColors.navy, shadowOpacity: 0.07, shadowRadius: 13, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  formApproved: { padding: 0, borderRadius: 0, borderWidth: 0, backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0 },
   formWide: { paddingHorizontal: 24, paddingVertical: 20, borderRadius: 20 },
+  formWideApproved: { paddingHorizontal: 0, paddingVertical: 0, borderRadius: 0 },
   sectionLabel: { color: authColors.ink, fontSize: 12, fontWeight: '900', marginBottom: 10, letterSpacing: 0.25 },
   inputWrap: {
     minHeight: 46, borderWidth: 1, borderColor: authColors.border, borderRadius: 11, paddingHorizontal: 13,
