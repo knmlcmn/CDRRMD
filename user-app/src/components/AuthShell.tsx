@@ -22,15 +22,69 @@ export function AuthShell({
   subtitle,
   centerContent = false,
   desktopContentMaxWidth = 620,
+  loginDesign = false,
 }: {
   children: ReactNode;
   title: string;
   subtitle: string;
   centerContent?: boolean;
   desktopContentMaxWidth?: number;
+  loginDesign?: boolean;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 1024;
+  const splitLogin = width >= 820;
+  const compactLogin = width < 380 || height < 700;
+  const shortLogin = !splitLogin && height < 560;
+
+  if (loginDesign) {
+    return (
+      <View style={[styles.loginRoot, splitLogin && styles.loginRootSplit]}>
+        <ImageBackground
+          source={require('../../assets/calamba-city-hall-login.jpg')}
+          resizeMode="cover"
+          style={[
+            styles.loginHero,
+            splitLogin ? styles.loginHeroSplit : styles.loginHeroStacked,
+            !splitLogin && { height: shortLogin ? 104 : Math.max(164, Math.min(238, height * 0.29)) },
+          ]}
+          imageStyle={styles.loginHeroImage}
+        >
+          <View style={styles.loginHeroShade} />
+          <View pointerEvents="none" style={[styles.heroContour, styles.heroContourOne]} />
+          <View pointerEvents="none" style={[styles.heroContour, styles.heroContourTwo]} />
+          <View style={[styles.loginBrandRow, compactLogin && styles.loginBrandRowCompact, shortLogin && styles.loginBrandRowShort]}>
+            <Image source={require('../../assets/cdrrmd-logo.png')} style={[styles.loginSeal, compactLogin && styles.loginSealCompact]} />
+            <View style={styles.loginBrandRule} />
+            <View>
+              <Text style={[styles.loginBrand, compactLogin && styles.loginBrandCompact]}>CDRRMD</Text>
+              <Text style={[styles.loginBrandSub, compactLogin && styles.loginBrandSubCompact]}>CALAMBA CITY</Text>
+            </View>
+          </View>
+        </ImageBackground>
+
+        <View style={[styles.loginPane, splitLogin && styles.loginPaneSplit, compactLogin && styles.loginPaneCompact]}>
+          <View pointerEvents="none" style={[styles.paneContour, styles.paneContourTop]} />
+          <View pointerEvents="none" style={[styles.paneContour, styles.paneContourTopInner]} />
+          <View pointerEvents="none" style={[styles.paneContour, styles.paneContourBottom]} />
+          <View pointerEvents="none" style={[styles.paneContour, styles.paneContourBottomInner]} />
+          <View style={[styles.loginCard, splitLogin && styles.loginCardSplit, compactLogin && styles.loginCardCompact]}>
+            <View style={styles.loginHeading}>
+              <View style={[styles.loginHeadingIcon, compactLogin && styles.loginHeadingIconCompact]}>
+                <MaterialCommunityIcons name="shield-check-outline" size={compactLogin ? 23 : 29} color="#075b9e" />
+              </View>
+              <View style={styles.headingCopy}>
+                <Text accessibilityRole="header" style={[styles.loginTitle, compactLogin && styles.loginTitleCompact]}>{title}</Text>
+                <Text style={[styles.loginSubtitle, compactLogin && styles.loginSubtitleCompact]}>{subtitle}</Text>
+              </View>
+            </View>
+            <View style={styles.loginGoldRule} />
+            {children}
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, wide && styles.rootWide]}>
@@ -80,6 +134,45 @@ export function AuthShell({
 }
 
 const styles = StyleSheet.create({
+  loginRoot: { flex: 1, minHeight: 0, backgroundColor: '#eaf6ff' },
+  loginRootSplit: { flexDirection: 'row' },
+  loginHero: { position: 'relative', overflow: 'hidden', backgroundColor: '#063a69', zIndex: 2 },
+  loginHeroSplit: { width: '52%', minHeight: '100%', borderTopRightRadius: 520, borderBottomRightRadius: 520, borderRightWidth: 12, borderRightColor: '#f2c43d' },
+  loginHeroStacked: { width: '100%', borderBottomRightRadius: 150, borderBottomWidth: 8, borderBottomColor: '#f2c43d' },
+  loginHeroImage: { opacity: 1 },
+  loginHeroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(2, 36, 70, 0.25)' },
+  heroContour: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(172, 221, 252, 0.27)', borderRadius: 999 },
+  heroContourOne: { width: 300, height: 180, right: 18, top: -102, transform: [{ rotate: '18deg' }] },
+  heroContourTwo: { width: 245, height: 142, right: 58, top: -82, transform: [{ rotate: '18deg' }] },
+  loginBrandRow: { position: 'absolute', top: 42, left: 46, flexDirection: 'row', alignItems: 'center', gap: 18 },
+  loginBrandRowCompact: { top: 18, left: 18, gap: 11 },
+  loginBrandRowShort: { top: 12 },
+  loginSeal: { width: 72, height: 72, resizeMode: 'contain' },
+  loginSealCompact: { width: 50, height: 50 },
+  loginBrandRule: { width: 2, height: 62, backgroundColor: 'rgba(255,255,255,0.9)' },
+  loginBrand: { color: '#fff', fontSize: 40, lineHeight: 44, fontWeight: '900', letterSpacing: -1.1, textShadowColor: 'rgba(0,25,50,0.24)', textShadowRadius: 3, textShadowOffset: { width: 0, height: 2 } },
+  loginBrandCompact: { fontSize: 26, lineHeight: 29, letterSpacing: -0.5 },
+  loginBrandSub: { color: '#fff', marginTop: 3, fontSize: 16, lineHeight: 19, fontWeight: '600', letterSpacing: 5.5 },
+  loginBrandSubCompact: { marginTop: 1, fontSize: 9, lineHeight: 12, letterSpacing: 3.1 },
+  loginPane: { position: 'relative', flex: 1, minHeight: 0, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 22, overflow: 'hidden', backgroundColor: '#eaf6ff' },
+  loginPaneSplit: { paddingHorizontal: 54, paddingVertical: 40 },
+  loginPaneCompact: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10 },
+  paneContour: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(27, 132, 196, 0.28)', borderRadius: 999 },
+  paneContourTop: { width: 360, height: 190, right: -100, top: -110, transform: [{ rotate: '14deg' }] },
+  paneContourTopInner: { width: 300, height: 152, right: -62, top: -92, transform: [{ rotate: '14deg' }] },
+  paneContourBottom: { width: 430, height: 210, right: -105, bottom: -128, transform: [{ rotate: '-9deg' }] },
+  paneContourBottomInner: { width: 350, height: 164, right: -58, bottom: -105, transform: [{ rotate: '-9deg' }] },
+  loginCard: { width: '100%', maxWidth: 720, maxHeight: '100%', minHeight: 0, alignSelf: 'center', padding: 24, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(185, 211, 229, 0.9)', backgroundColor: 'rgba(255,255,255,0.96)', shadowColor: '#063b67', shadowOpacity: 0.2, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  loginCardSplit: { paddingHorizontal: 38, paddingTop: 34, paddingBottom: 30, borderRadius: 30 },
+  loginCardCompact: { padding: 17, borderRadius: 20 },
+  loginHeading: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  loginHeadingIcon: { width: 66, height: 66, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: '#d9efff' },
+  loginHeadingIconCompact: { width: 48, height: 48, borderRadius: 14 },
+  loginTitle: { color: '#061d3d', fontSize: 34, lineHeight: 40, fontWeight: '900', letterSpacing: -0.9 },
+  loginTitleCompact: { fontSize: 25, lineHeight: 29, letterSpacing: -0.5 },
+  loginSubtitle: { color: '#4b5563', marginTop: 2, fontSize: 14, lineHeight: 20 },
+  loginSubtitleCompact: { fontSize: 11, lineHeight: 15 },
+  loginGoldRule: { width: '100%', height: 4, marginTop: 18, marginBottom: 20, backgroundColor: '#d5a900' },
   root: { flex: 1, backgroundColor: authColors.ice },
   rootWide: { flexDirection: 'row' },
   hero: { minHeight: 166, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 13, justifyContent: 'space-between', overflow: 'hidden' },

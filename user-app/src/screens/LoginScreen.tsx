@@ -66,10 +66,10 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
   }
 
   return (
-    <AuthShell centerContent title="Welcome back" subtitle="Sign in as a resident or authorized emergency responder.">
+    <AuthShell loginDesign centerContent title="Welcome back" subtitle="Sign in as a resident or authorized emergency responder.">
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
-          <View style={[styles.form, isWebDesktop && styles.formWide]}>
+          <View style={[styles.form, styles.formApproved, isWebDesktop && styles.formWide, isWebDesktop && styles.formWideApproved]}>
             <Text style={styles.sectionLabel}>Account credentials</Text>
 
             <View style={[styles.inputWrap, focusedField === 'identifier' && styles.inputWrapFocused]}>
@@ -133,25 +133,27 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
 }
 
 const styles = StyleSheet.create({
-  keyboard: { width: '100%' },
-  scroll: { paddingBottom: 2 },
+  keyboard: { width: '100%', minHeight: 0, flexShrink: 1 },
+  scroll: { paddingBottom: 2, flexGrow: 1 },
   form: { alignSelf: 'stretch', padding: 18, borderRadius: 18, backgroundColor: authColors.white, borderWidth: 1, borderColor: authColors.border, shadowColor: authColors.navy, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  formApproved: { padding: 0, borderRadius: 0, borderWidth: 0, backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0 },
   formWide: { padding: 24, borderRadius: 20 },
-  sectionLabel: { color: authColors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', marginBottom: 10, letterSpacing: 0.25 },
+  formWideApproved: { padding: 0, borderRadius: 0 },
+  sectionLabel: { color: '#111827', fontSize: 15, lineHeight: 20, fontWeight: '900', marginBottom: 11, letterSpacing: -0.1 },
   inputWrap: {
-    minHeight: 50, borderWidth: 1, borderColor: authColors.border, borderRadius: 12, paddingHorizontal: 14,
-    flexDirection: 'row', alignItems: 'center', marginBottom: 11, backgroundColor: '#fafdff',
+    minHeight: 56, borderWidth: 1, borderColor: '#99a9b6', borderRadius: 15, paddingHorizontal: 16,
+    flexDirection: 'row', alignItems: 'center', marginBottom: 14, backgroundColor: '#ffffff',
   },
   inputWrapFocused: { borderColor: authColors.blue, borderWidth: 2, backgroundColor: '#ffffff' },
-  input: { flex: 1, color: authColors.ink, fontSize: 13, marginLeft: 9, paddingVertical: 0 },
-  forgotButton: { alignSelf: 'flex-end', marginRight: 8, marginBottom: 18 },
-  forgotText: { color: authColors.blue, fontSize: 11, fontWeight: '900' },
+  input: { flex: 1, color: authColors.ink, fontSize: 14, marginLeft: 11, paddingVertical: 0 },
+  forgotButton: { alignSelf: 'flex-end', marginRight: 2, marginBottom: 20 },
+  forgotText: { color: '#005795', fontSize: 12, fontWeight: '900' },
   errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 11, borderRadius: 10, borderWidth: 1, borderColor: '#fac5c8', backgroundColor: '#fff3f3' },
   errorText: { flex: 1, color: authColors.danger, fontSize: 11, lineHeight: 16 },
-  primaryButton: { height: 50, flexDirection: 'row', gap: 8, borderRadius: 12, backgroundColor: authColors.blue, alignItems: 'center', justifyContent: 'center', marginBottom: 14, shadowColor: authColors.navy, shadowOpacity: 0.18, shadowRadius: 7, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  primaryButton: { height: 58, flexDirection: 'row', gap: 12, borderRadius: 16, backgroundColor: '#005a9b', alignItems: 'center', justifyContent: 'center', marginBottom: 20, shadowColor: authColors.navy, shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
   buttonDisabled: { opacity: 0.62 },
-  primaryButtonText: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  primaryButtonText: { color: '#fff', fontSize: 16, fontWeight: '900' },
   footerRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
-  footerText: { color: '#555555', fontSize: 11 },
-  footerLink: { color: authColors.blue, fontSize: 11, fontWeight: '900' },
+  footerText: { color: '#4b5563', fontSize: 12 },
+  footerLink: { color: '#005795', fontSize: 12, fontWeight: '900' },
 });
