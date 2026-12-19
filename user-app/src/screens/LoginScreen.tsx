@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { AppText as Text, AppTextInput as TextInput } from '../components/Typography';
@@ -13,7 +14,6 @@ import { AuthShell, authColors } from '../components/AuthShell';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { postAuth } from '../services/api';
 import { SessionData } from '../services/session';
-import { useResponsiveLayout } from '../utils/responsive';
 
 type Props = {
   onLoginSuccess: (session: SessionData) => Promise<void>;
@@ -22,7 +22,8 @@ type Props = {
 };
 
 export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPassword }: Props) {
-  const { isWebDesktop } = useResponsiveLayout();
+  const { width, height } = useWindowDimensions();
+  const wide = width >= 900 && width / Math.max(height, 1) >= 1.25;
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -66,20 +67,20 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
   }
 
   return (
-    <AuthShell loginDesign centerContent title="Welcome back" subtitle="Sign in as a resident or authorized emergency responder.">
+    <AuthShell centerContent title="Welcome back" subtitle="Sign in as a resident or authorized emergency responder.">
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
-          <View style={[styles.form, styles.formApproved, isWebDesktop && styles.formWide, isWebDesktop && styles.formWideApproved]}>
-            <Text style={styles.sectionLabel}>Account credentials</Text>
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
+          <View style={styles.form}>
+            <Text style={[styles.sectionLabel, wide && styles.sectionLabelWide]}>Account credentials</Text>
 
-            <View style={[styles.inputWrap, focusedField === 'identifier' && styles.inputWrapFocused]}>
-              <MaterialCommunityIcons name="account-outline" size={19} color={authColors.blue} />
+            <View style={[styles.inputWrap, wide && styles.inputWrapWide, focusedField === 'identifier' && styles.inputWrapFocused]}>
+              <MaterialCommunityIcons name="account-outline" size={wide ? 25 : 19} color={authColors.blue} />
               <TextInput
                 value={identifier}
                 onChangeText={setIdentifier}
                 placeholder="Resident email or responder Account ID"
                 placeholderTextColor="#526170"
-                style={styles.input}
+                style={[styles.input, wide && styles.inputWide]}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
@@ -90,14 +91,14 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
               />
             </View>
 
-            <View style={[styles.inputWrap, focusedField === 'password' && styles.inputWrapFocused]}>
-              <MaterialCommunityIcons name="lock-outline" size={19} color={authColors.blue} />
+            <View style={[styles.inputWrap, wide && styles.inputWrapWide, focusedField === 'password' && styles.inputWrapFocused]}>
+              <MaterialCommunityIcons name="lock-outline" size={wide ? 25 : 19} color={authColors.blue} />
               <TextInput
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Password"
                 placeholderTextColor="#526170"
-                style={styles.input}
+                style={[styles.input, wide && styles.inputWide]}
                 secureTextEntry={!showPassword}
                 onSubmitEditing={onLogin}
                 accessibilityLabel="Password"
@@ -105,24 +106,24 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
                 onBlur={() => setFocusedField(null)}
               />
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'} hitSlop={10} onPress={() => setShowPassword((value) => !value)}>
-                <MaterialCommunityIcons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={17} color="#526170" />
+                <MaterialCommunityIcons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={wide ? 23 : 17} color="#526170" />
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.forgotButton} onPress={onForgotPassword}>
-              <Text style={styles.forgotText}>Forgot password?</Text>
+            <TouchableOpacity style={[styles.forgotButton, wide && styles.forgotButtonWide]} onPress={onForgotPassword}>
+              <Text style={[styles.forgotText, wide && styles.forgotTextWide]}>Forgot password?</Text>
             </TouchableOpacity>
 
             {error ? <View accessibilityRole="alert" style={styles.errorBox}><MaterialCommunityIcons name="alert-circle-outline" size={17} color={authColors.danger} /><Text style={styles.errorText}>{error}</Text></View> : null}
 
-            <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: loading, busy: loading }} style={[styles.primaryButton, loading && styles.buttonDisabled]} onPress={onLogin} disabled={loading} activeOpacity={0.85}>
-              {loading ? <ActivityIndicator color="#fff" /> : <><Text style={styles.primaryButtonText}>Sign in securely</Text><MaterialCommunityIcons name="arrow-right" size={18} color="#fff" /></>}
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: loading, busy: loading }} style={[styles.primaryButton, wide && styles.primaryButtonWide, loading && styles.buttonDisabled]} onPress={onLogin} disabled={loading} activeOpacity={0.85}>
+              {loading ? <ActivityIndicator color="#fff" /> : <><Text style={[styles.primaryButtonText, wide && styles.primaryButtonTextWide]}>Sign in securely</Text><MaterialCommunityIcons name="arrow-right" size={wide ? 24 : 18} color="#fff" /></>}
             </TouchableOpacity>
 
-            <View style={styles.footerRow}>
-              <Text style={styles.footerText}>No account yet? </Text>
+            <View style={[styles.footerRow, wide && styles.footerRowWide]}>
+              <Text style={[styles.footerText, wide && styles.footerTextWide]}>No account yet? </Text>
               <TouchableOpacity onPress={onShowRegister}>
-                <Text style={styles.footerLink}>Create Account</Text>
+                <Text style={[styles.footerLink, wide && styles.footerLinkWide]}>Create Account</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -133,27 +134,35 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
 }
 
 const styles = StyleSheet.create({
-  keyboard: { width: '100%', minHeight: 0, flexShrink: 1 },
-  scroll: { paddingBottom: 2, flexGrow: 1 },
-  form: { alignSelf: 'stretch', padding: 18, borderRadius: 18, backgroundColor: authColors.white, borderWidth: 1, borderColor: authColors.border, shadowColor: authColors.navy, shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
-  formApproved: { padding: 0, borderRadius: 0, borderWidth: 0, backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0 },
-  formWide: { padding: 24, borderRadius: 20 },
-  formWideApproved: { padding: 0, borderRadius: 0 },
-  sectionLabel: { color: '#111827', fontSize: 15, lineHeight: 20, fontWeight: '900', marginBottom: 14, letterSpacing: -0.1 },
+  keyboard: { flex: 1, minWidth: 0, alignSelf: 'stretch', overflow: 'hidden' },
+  scrollView: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
+  scroll: { flexGrow: 1, minWidth: 0, alignSelf: 'stretch', paddingBottom: 2 },
+  form: { flex: 1, minWidth: 0, alignSelf: 'stretch', overflow: 'hidden' },
+  sectionLabel: { color: authColors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', marginBottom: 10, letterSpacing: 0.25 },
+  sectionLabelWide: { fontSize: 17, lineHeight: 22, marginBottom: 23, letterSpacing: -0.1 },
   inputWrap: {
-    minHeight: 64, borderWidth: 1, borderColor: '#99a9b6', borderRadius: 15, paddingHorizontal: 16,
-    flexDirection: 'row', alignItems: 'center', marginBottom: 19, backgroundColor: '#ffffff',
+    minHeight: 50, borderWidth: 1, borderColor: authColors.border, borderRadius: 12, paddingHorizontal: 14,
+    alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', marginBottom: 11, backgroundColor: '#fafdff',
   },
+  inputWrapWide: { minHeight: 62, borderRadius: 18, paddingHorizontal: 20, marginBottom: 20, backgroundColor: '#ffffff' },
   inputWrapFocused: { borderColor: authColors.blue, borderWidth: 2, backgroundColor: '#ffffff' },
-  input: { flex: 1, minWidth: 0, color: authColors.ink, fontSize: 14, marginLeft: 11, paddingVertical: 0 },
-  forgotButton: { alignSelf: 'flex-end', marginRight: 2, marginBottom: 26 },
-  forgotText: { color: '#005795', fontSize: 12, fontWeight: '900' },
+  input: { flex: 1, minWidth: 0, color: authColors.ink, fontSize: 13, marginLeft: 9, paddingVertical: 0 },
+  inputWide: { fontSize: 16, marginLeft: 14 },
+  forgotButton: { alignSelf: 'flex-end', marginRight: 8, marginBottom: 18 },
+  forgotButtonWide: { marginLeft: 'auto', marginRight: 2, marginTop: -4, marginBottom: 31 },
+  forgotText: { color: authColors.blue, fontSize: 11, fontWeight: '900' },
+  forgotTextWide: { fontSize: 14 },
   errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, marginBottom: 11, borderRadius: 10, borderWidth: 1, borderColor: '#fac5c8', backgroundColor: '#fff3f3' },
   errorText: { flex: 1, color: authColors.danger, fontSize: 11, lineHeight: 16 },
-  primaryButton: { height: 66, flexDirection: 'row', gap: 12, borderRadius: 16, backgroundColor: '#005a9b', alignItems: 'center', justifyContent: 'center', marginBottom: 46, shadowColor: authColors.navy, shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  primaryButton: { alignSelf: 'stretch', height: 50, flexDirection: 'row', gap: 8, borderRadius: 12, backgroundColor: authColors.blue, alignItems: 'center', justifyContent: 'center', marginBottom: 14, shadowColor: authColors.navy, shadowOpacity: 0.18, shadowRadius: 7, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  primaryButtonWide: { height: 66, borderRadius: 18, gap: 18, marginBottom: 0 },
   buttonDisabled: { opacity: 0.62 },
-  primaryButtonText: { color: '#fff', fontSize: 16, fontWeight: '900' },
-  footerRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 10 },
-  footerText: { color: '#4b5563', fontSize: 12 },
-  footerLink: { color: '#005795', fontSize: 12, fontWeight: '900' },
+  primaryButtonText: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  primaryButtonTextWide: { fontSize: 19 },
+  footerRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  footerRowWide: { marginTop: 36 },
+  footerText: { color: '#555555', fontSize: 11 },
+  footerTextWide: { fontSize: 14 },
+  footerLink: { color: authColors.blue, fontSize: 11, fontWeight: '900' },
+  footerLinkWide: { fontSize: 14 },
 });

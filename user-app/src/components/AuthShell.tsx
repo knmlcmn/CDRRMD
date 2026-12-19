@@ -1,110 +1,207 @@
 import type { ReactNode } from 'react';
-import { Image, ImageBackground, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Svg, { ClipPath, Defs, Image as SvgImage, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, {
+  ClipPath,
+  Defs,
+  G,
+  Image as SvgImage,
+  LinearGradient,
+  Path,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 import { AppText as Text } from './Typography';
 
-const AUTH_PHOTO_PATH = 'M0 0H590C500 150 470 730 350 1000H0Z';
-const AUTH_EDGE_PATH = 'M590 0C500 150 470 730 350 1000';
-
 export const authColors = {
-  navy: '#082b49',
-  navySoft: '#123f63',
-  blue: '#1f6699',
-  ice: '#eef6fb',
-  ink: '#102f49',
-  muted: '#60758a',
-  border: '#cbdce8',
-  gold: '#d8aa2b',
+  navy: '#052f58',
+  navyDeep: '#03274d',
+  blue: '#075f91',
+  ice: '#eaf7ff',
+  iceDeep: '#d9effb',
+  ink: '#061d3d',
+  muted: '#4d5660',
+  border: '#aeb8bf',
+  gold: '#f3ca3d',
   white: '#ffffff',
   danger: '#b4232d',
 };
 
-export function AuthShell({
-  children,
-  title,
-  subtitle,
-  centerContent = false,
-  desktopContentMaxWidth = 620,
-  loginDesign = false,
-  approvedDesign = false,
-}: {
+type AuthShellProps = {
   children: ReactNode;
   title: string;
   subtitle: string;
   centerContent?: boolean;
-  desktopContentMaxWidth?: number;
-  loginDesign?: boolean;
-  approvedDesign?: boolean;
-}) {
+};
+
+const cityHallAsset = require('../../assets/calamba-city-hall-login.webp');
+const officialSeal = require('../../assets/calamba-official-seal.webp');
+const REFERENCE_WIDTH = 1674;
+const REFERENCE_HEIGHT = 941;
+
+function DesktopScene({ width, height }: { width: number; height: number }) {
+  const sx = width / REFERENCE_WIDTH;
+  const sy = height / REFERENCE_HEIGHT;
+  const referenceTransform = `scale(${sx} ${sy})`;
+  const photoLeft = -75 * sx;
+  const photoTop = 95 * sy;
+  const photoWidth = 960 * sx;
+  const photoHeight = 845 * sy;
+
+  return (
+    <Svg pointerEvents="none" width={width} height={height} style={StyleSheet.absoluteFill}>
+      <Defs>
+        <LinearGradient id="desktopIce" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#f1faff" />
+          <Stop offset="0.55" stopColor={authColors.ice} />
+          <Stop offset="1" stopColor={authColors.iceDeep} />
+        </LinearGradient>
+        <LinearGradient id="desktopNavy" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={authColors.navyDeep} />
+          <Stop offset="0.23" stopColor="#075f91" />
+          <Stop offset="0.58" stopColor="#064b78" />
+          <Stop offset="1" stopColor={authColors.navyDeep} />
+        </LinearGradient>
+        <LinearGradient id="photoSeamBlend" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#075986" stopOpacity="0.72" />
+          <Stop offset="0.42" stopColor="#075986" stopOpacity="0.18" />
+          <Stop offset="1" stopColor="#075986" stopOpacity="0" />
+        </LinearGradient>
+        <ClipPath id="desktopPhotoClip">
+          <Path
+            transform={referenceTransform}
+            d="M0 198 L836 198 C812 336 824 505 790 650 C760 778 694 875 586 922 C390 934 179 858 0 832 Z"
+          />
+        </ClipPath>
+      </Defs>
+
+      <Rect width={width} height={height} fill="url(#desktopIce)" />
+      <Path
+        transform={referenceTransform}
+        d="M0 0 H956 C883 76 836 153 814 258 C786 389 822 535 784 674 C750 798 679 884 586 941 H0 Z"
+        fill="url(#desktopNavy)"
+      />
+
+      <G transform={referenceTransform} fill="none" stroke="rgba(179,224,247,0.24)" strokeWidth="1.2">
+        <Path d="M555 -10 C603 68 629 147 706 161 C776 173 810 99 842 26" />
+        <Path d="M590 -12 C627 50 651 126 711 133 C766 140 793 80 818 18" />
+        <Path d="M624 -10 C650 37 671 101 717 106 C756 109 778 66 796 17" />
+        <Path d="M1324 -8 C1345 66 1394 143 1486 159 C1575 175 1621 113 1685 92" />
+        <Path d="M1362 -8 C1384 50 1421 116 1493 130 C1568 145 1614 94 1683 72" />
+        <Path d="M1402 -9 C1422 36 1451 89 1505 100 C1565 112 1607 74 1680 51" />
+        <Path d="M1437 -9 C1455 25 1479 66 1517 73 C1568 83 1608 57 1680 33" />
+        <Path d="M1190 952 C1230 874 1290 822 1381 817 C1479 811 1549 868 1687 753" />
+        <Path d="M1246 951 C1280 894 1324 855 1392 851 C1486 845 1544 898 1684 788" />
+        <Path d="M1302 952 C1330 915 1362 886 1402 884 C1490 879 1547 925 1684 827" />
+        <Path d="M1356 952 C1377 929 1396 913 1420 912 C1497 908 1552 946 1683 866" />
+        <Path d="M-20 918 C61 851 129 858 199 908 C238 936 269 947 310 951" />
+        <Path d="M-18 948 C55 888 111 891 175 931 C193 943 212 949 233 953" />
+      </G>
+
+      <SvgImage
+        href={cityHallAsset}
+        x={photoLeft}
+        y={photoTop}
+        width={photoWidth}
+        height={photoHeight}
+        preserveAspectRatio="xMidYMid meet"
+        clipPath="url(#desktopPhotoClip)"
+      />
+      <Rect
+        transform={referenceTransform}
+        x="0"
+        y="198"
+        width="850"
+        height="154"
+        fill="url(#photoSeamBlend)"
+        clipPath="url(#desktopPhotoClip)"
+      />
+
+      <G transform={referenceTransform} fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <Path
+          d="M970 -24 C887 68 840 154 823 257 C803 378 823 506 790 650 C760 778 694 875 586 922 C390 934 179 858 -24 826"
+          stroke={authColors.navyDeep}
+          strokeWidth="48"
+        />
+        <Path
+          d="M970 -24 C887 68 840 154 823 257 C803 378 823 506 790 650 C760 778 694 875 586 922 C390 934 179 858 -24 826"
+          stroke={authColors.gold}
+          strokeWidth="26"
+        />
+      </G>
+    </Svg>
+  );
+}
+
+function MobileScene({ width, height }: { width: number; height: number }) {
+  const brandHeight = 76;
+  const availablePhotoHeight = Math.min(width / (2000 / 1761), height * 0.4);
+  const photoWidth = availablePhotoHeight * (2000 / 1761);
+  const photoLeft = (width - photoWidth) / 2;
+  const photoBottom = brandHeight + availablePhotoHeight;
+  const sceneHeight = photoBottom + 20;
+  const clipPath = `M${photoLeft} ${brandHeight} H${photoLeft + photoWidth} V${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} ${photoLeft} ${photoBottom - 4} Z`;
+  const boundaryPath = `M${photoLeft + photoWidth} ${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} ${photoLeft} ${photoBottom - 4}`;
+
+  return (
+    <View style={{ height: sceneHeight }}>
+      <Svg pointerEvents="none" width={width} height={sceneHeight} style={StyleSheet.absoluteFill}>
+        <Defs>
+          <LinearGradient id="mobileNavy" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={authColors.navyDeep} />
+            <Stop offset="1" stopColor="#075986" />
+          </LinearGradient>
+          <ClipPath id="mobilePhotoClip"><Path d={clipPath} /></ClipPath>
+        </Defs>
+        <Rect width={width} height={sceneHeight} fill="url(#mobileNavy)" />
+        <Path d={boundaryPath} fill="none" stroke={authColors.navyDeep} strokeWidth="24" />
+        <Path d={boundaryPath} fill="none" stroke={authColors.gold} strokeWidth="12" />
+        <SvgImage
+          href={cityHallAsset}
+          x={photoLeft}
+          y={brandHeight}
+          width={photoWidth}
+          height={availablePhotoHeight}
+          preserveAspectRatio="xMidYMid meet"
+          clipPath="url(#mobilePhotoClip)"
+        />
+      </Svg>
+      <Brand wide={false} />
+    </View>
+  );
+}
+
+function FormContours() {
+  return (
+    <Svg pointerEvents="none" width="100%" height="100%" style={StyleSheet.absoluteFill}>
+      <G fill="none" stroke="rgba(7,95,145,0.19)" strokeWidth="1">
+        <Path d="M260 -10 C310 20 318 58 374 72 C421 84 455 57 500 45" />
+        <Path d="M288 -10 C327 17 338 45 379 55 C417 64 449 43 491 30" />
+        <Path d="M184 800 C241 732 309 724 372 762 C429 797 468 784 520 735" />
+        <Path d="M226 820 C270 767 321 760 370 790 C414 817 453 806 504 765" />
+      </G>
+    </Svg>
+  );
+}
+
+export function AuthShell({ children, title, subtitle, centerContent = false }: AuthShellProps) {
   const { width, height } = useWindowDimensions();
-  const wide = width >= 1024;
-  const splitLogin = width >= 960;
-  const stackedTabletLogin = !splitLogin && width >= 600;
-  const compactLogin = width < 480 || height < 700;
-  const shortLogin = !splitLogin && height < 560;
+  const wide = width >= 900 && width / Math.max(height, 1) >= 1.25;
+  const referenceScale = Math.min(width / REFERENCE_WIDTH, height / REFERENCE_HEIGHT);
+  const loginWidth = Math.min(735, 735 * referenceScale);
+  const loginHeight = Math.min(width < 1100 ? 650 : 568, height - 48);
+  const registerWidth = Math.min(735, Math.max(620, 735 * referenceScale));
+  const registerHeight = Math.min(850, height * 0.86);
 
-  if (loginDesign || approvedDesign) {
+  if (!wide) {
     return (
-      <View style={styles.loginRoot}>
-        {splitLogin ? (
-          <Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
-            <Defs>
-              <ClipPath id="approved-auth-photo-clip"><Path d={AUTH_PHOTO_PATH} /></ClipPath>
-              <LinearGradient id="approved-auth-navy-fade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor="#032f5d" stopOpacity="0.98" />
-                <Stop offset="0.7" stopColor="#064276" stopOpacity="0.42" />
-                <Stop offset="1" stopColor="#064276" stopOpacity="0" />
-              </LinearGradient>
-            </Defs>
-            <SvgImage href={require('../../assets/calamba-city-hall-login.webp')} x="0" y="0" width="1000" height="1000" preserveAspectRatio="xMidYMid slice" clipPath="url(#approved-auth-photo-clip)" />
-            <Rect x="0" y="0" width="1000" height="250" fill="url(#approved-auth-navy-fade)" clipPath="url(#approved-auth-photo-clip)" />
-            <Path d="M0 0H590C552 47 528 104 512 170H0Z" fill="#032f5d" opacity="0.5" />
-            <Path d={AUTH_EDGE_PATH} fill="none" stroke="#063765" strokeWidth="34" />
-            <Path d={AUTH_EDGE_PATH} fill="none" stroke="#f1c53d" strokeWidth="18" />
-            <Path d="M330 0C365 68 410 99 470 105C531 112 559 73 570 0" fill="none" stroke="#76a9ce" strokeOpacity="0.42" strokeWidth="1.4" />
-            <Path d="M353 0C383 52 421 77 469 80C515 83 538 55 547 0" fill="none" stroke="#76a9ce" strokeOpacity="0.34" strokeWidth="1.4" />
-            <Path d="M690 1000C724 916 772 884 839 887C905 891 942 857 973 795" fill="none" stroke="#2e91c8" strokeOpacity="0.38" strokeWidth="1.4" />
-            <Path d="M727 1000C752 941 788 917 839 920C891 924 921 899 946 850" fill="none" stroke="#2e91c8" strokeOpacity="0.3" strokeWidth="1.4" />
-            <Path d="M768 0C779 64 811 92 865 87C920 82 952 104 1000 160" fill="none" stroke="#2e91c8" strokeOpacity="0.38" strokeWidth="1.4" />
-            <Path d="M803 0C812 41 833 59 868 56C912 52 945 74 1000 127" fill="none" stroke="#2e91c8" strokeOpacity="0.3" strokeWidth="1.4" />
-          </Svg>
-        ) : (
-          <View pointerEvents="none" style={[styles.loginHeroStacked, { height: shortLogin ? 104 : Math.max(164, Math.min(238, height * 0.29)) }]}>
-            <Image source={require('../../assets/calamba-city-hall-login.webp')} resizeMode="cover" style={styles.loginHeroImage} />
-            <View style={styles.loginHeroShade} />
-          </View>
-        )}
-
-        <View style={[styles.loginBrandRow, !splitLogin && styles.loginBrandRowMobile, compactLogin && styles.loginBrandRowCompact, shortLogin && styles.loginBrandRowShort]}>
-          <Image source={require('../../assets/cdrrmd-logo-transparent.png')} style={[styles.loginSeal, compactLogin && styles.loginSealCompact]} />
-          <View style={styles.loginBrandRule} />
-          <View>
-            <Text style={[styles.loginBrand, compactLogin && styles.loginBrandCompact]}>CDRRMD</Text>
-            <Text style={[styles.loginBrandSub, compactLogin && styles.loginBrandSubCompact]}>CALAMBA CITY</Text>
-          </View>
-        </View>
-
-        <View style={[styles.loginPane, splitLogin && styles.loginPaneSplit, stackedTabletLogin && styles.loginPaneStackedTablet, compactLogin && styles.loginPaneCompact]}>
-          {!splitLogin ? <><View pointerEvents="none" style={[styles.paneContour, styles.paneContourTop]} /><View pointerEvents="none" style={[styles.paneContour, styles.paneContourBottom]} /></> : null}
-          <View style={[
-            styles.loginCard,
-            splitLogin && styles.loginCardSplit,
-            loginDesign && splitLogin && { minHeight: Math.min(570, height * 0.6), paddingTop: 44 },
-            approvedDesign && splitLogin && styles.registrationCardSplit,
-            compactLogin && styles.loginCardCompact,
-          ]}>
-            <View style={styles.loginHeading}>
-              <View style={[styles.loginHeadingIcon, compactLogin && styles.loginHeadingIconCompact]}>
-                <MaterialCommunityIcons name="shield-check-outline" size={compactLogin ? 23 : 29} color="#075b9e" />
-              </View>
-              <View style={styles.headingCopy}>
-                <Text accessibilityRole="header" style={[styles.loginTitle, compactLogin && styles.loginTitleCompact]}>{title}</Text>
-                <Text style={[styles.loginSubtitle, compactLogin && styles.loginSubtitleCompact]}>{subtitle}</Text>
-              </View>
-            </View>
-            <View style={styles.loginGoldRule} />
-            {children}
+      <View style={styles.rootMobile}>
+        <MobileScene width={width} height={height} />
+        <View style={styles.mobileFormPane}>
+          <FormContours />
+          <View style={[styles.formCard, styles.formCardMobile]}>
+            <Heading title={title} subtitle={subtitle} wide={false} />
+            <View style={styles.mobileChildren}>{children}</View>
           </View>
         </View>
       </View>
@@ -112,118 +209,94 @@ export function AuthShell({
   }
 
   return (
-    <View style={[styles.root, wide && styles.rootWide]}>
-      <ImageBackground
-        source={require('../../assets/Calamba_City_Hall_(Chipeco_Ave.,_Calamba,_Laguna)(2018-08-21).jpg')}
-        resizeMode="cover"
-        style={[styles.hero, wide && styles.heroWide]}
-        imageStyle={styles.heroImage}
-      >
-        <View style={styles.heroOverlay} />
-        <View pointerEvents="none" style={styles.gridPattern} />
-        <View style={styles.brandRow}>
-          <View style={[styles.sealWrap, wide && styles.sealWrapWide]}><Image source={require('../../assets/cdrrmd-logo.png')} style={[styles.seal, wide && styles.sealWide]} /></View>
-          <View style={styles.brandCopy}>
-            <Text style={styles.brand}>CDRRMD</Text>
-            <Text style={styles.brandSub}>CALAMBA CITY</Text>
-          </View>
-        </View>
-        <View style={styles.heroCopy}>
-          <View style={styles.accessPill}><MaterialCommunityIcons name="shield-account-outline" size={15} color="#ffe39b" /><Text style={styles.accessText}>COMMUNITY & RESPONDER ACCESS</Text></View>
-          <Text style={styles.heroTitle}>Prepared communities. Coordinated response.</Text>
-          <Text style={styles.heroText}>Official access for residents and authorized emergency response personnel.</Text>
-        </View>
-        <Text style={styles.heroFooter}>CITY DISASTER RISK REDUCTION AND MANAGEMENT DIVISION</Text>
-      </ImageBackground>
-
-      <View style={[
-        styles.formPane,
-        wide && styles.formPaneWide,
-        !wide && { width: Math.min(Math.max(0, width - 32), 660), maxWidth: 660 },
-      ]}>
-        <View style={[
-          styles.formBody,
-          wide && styles.formBodyWide,
-          wide && { maxWidth: desktopContentMaxWidth },
-          centerContent && wide && styles.formBodyCentered,
-        ]}>
-        <View style={styles.formHeading}>
-          <View style={styles.headingIcon}><MaterialCommunityIcons name="shield-check-outline" size={21} color={authColors.blue} /></View>
-          <View style={styles.headingCopy}><Text accessibilityRole="header" style={styles.title}>{title}</Text><Text style={styles.subtitle}>{subtitle}</Text></View>
-        </View>
-        {children}
+    <View style={styles.rootWide}>
+      <DesktopScene width={width} height={height} />
+      <Brand wide />
+      <View style={styles.formPaneWide}>
+        <View
+          style={[
+            styles.formCard,
+            centerContent ? styles.loginCardWide : styles.registerCardWide,
+            { width: centerContent ? loginWidth : registerWidth, height: centerContent ? loginHeight : registerHeight },
+          ]}
+        >
+          <Heading title={title} subtitle={subtitle} wide compact={!centerContent} />
+          <View style={[styles.childrenWide, centerContent && styles.loginChildrenWide]}>{children}</View>
         </View>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  loginRoot: { flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', backgroundColor: '#eaf6ff' },
-  loginHeroStacked: { position: 'relative', width: '100%', overflow: 'hidden', borderBottomRightRadius: 140, borderBottomWidth: 8, borderBottomColor: '#f2c43d' },
-  loginHeroImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  loginHeroShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(2, 36, 70, 0.24)' },
-  loginBrandRow: { position: 'absolute', zIndex: 3, top: 42, left: '5.2%', flexDirection: 'row', alignItems: 'center', gap: 18 },
-  loginBrandRowMobile: { left: 22, top: 20 },
-  loginBrandRowCompact: { top: 18, left: 18, gap: 11 },
-  loginBrandRowShort: { top: 12 },
-  loginSeal: { width: 72, height: 72, resizeMode: 'contain' },
-  loginSealCompact: { width: 50, height: 50 },
-  loginBrandRule: { width: 2, height: 62, backgroundColor: 'rgba(255,255,255,0.9)' },
-  loginBrand: { color: '#fff', fontSize: 40, lineHeight: 44, fontWeight: '900', letterSpacing: -1.1, textShadowColor: 'rgba(0,25,50,0.24)', textShadowRadius: 3, textShadowOffset: { width: 0, height: 2 } },
-  loginBrandCompact: { fontSize: 26, lineHeight: 29, letterSpacing: -0.5 },
-  loginBrandSub: { color: '#fff', marginTop: 3, fontSize: 16, lineHeight: 19, fontWeight: '600', letterSpacing: 5.5 },
-  loginBrandSubCompact: { marginTop: 1, fontSize: 9, lineHeight: 12, letterSpacing: 3.1 },
-  loginPane: { position: 'relative', zIndex: 2, flex: 1, minHeight: 0, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 22, overflow: 'hidden' },
-  loginPaneSplit: { width: '100%', alignItems: 'flex-end', paddingLeft: 24, paddingRight: '3%', paddingVertical: 40 },
-  loginPaneStackedTablet: { justifyContent: 'flex-start', paddingTop: 56 },
-  loginPaneCompact: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10 },
-  paneContour: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(27, 132, 196, 0.28)', borderRadius: 999 },
-  paneContourTop: { width: 360, height: 190, right: -100, top: -110, transform: [{ rotate: '14deg' }] },
-  paneContourBottom: { width: 430, height: 210, right: -105, bottom: -128, transform: [{ rotate: '-9deg' }] },
-  loginCard: { width: '100%', maxWidth: 720, maxHeight: '100%', minWidth: 0, minHeight: 0, boxSizing: 'border-box', alignSelf: 'center', padding: 24, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(185, 211, 229, 0.9)', backgroundColor: 'rgba(255,255,255,0.97)', shadowColor: '#063b67', shadowOpacity: 0.2, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
-  loginCardSplit: { width: '47%', maxWidth: 900, maxHeight: '90%', alignSelf: 'flex-end', paddingHorizontal: 38, paddingTop: 34, paddingBottom: 30, borderRadius: 30 },
-  registrationCardSplit: { width: '48%', height: '92%', maxHeight: '92%' },
-  loginCardCompact: { padding: 17, borderRadius: 20 },
-  loginHeading: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  loginHeadingIcon: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: '#d9efff' },
-  loginHeadingIconCompact: { width: 48, height: 48, borderRadius: 14 },
-  loginTitle: { color: '#061d3d', fontSize: 36, lineHeight: 42, fontWeight: '900', letterSpacing: -1 },
-  loginTitleCompact: { fontSize: 25, lineHeight: 29, letterSpacing: -0.5 },
-  loginSubtitle: { color: '#4b5563', marginTop: 2, fontSize: 14, lineHeight: 20 },
-  loginSubtitleCompact: { fontSize: 11, lineHeight: 15 },
-  loginGoldRule: { width: '100%', height: 4, marginTop: 18, marginBottom: 20, backgroundColor: '#d5a900' },
-  root: { flex: 1, backgroundColor: authColors.ice },
-  rootWide: { flexDirection: 'row' },
-  hero: { minHeight: 166, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 13, justifyContent: 'space-between', overflow: 'hidden' },
-  heroWide: { width: '40%', minHeight: '100%', paddingHorizontal: 34, paddingVertical: 30 },
-  heroImage: { opacity: 0.98 },
-  heroOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(5, 35, 61, 0.84)' },
-  gridPattern: { position: 'absolute', width: 240, height: 240, right: -75, top: -80, borderWidth: 1, borderColor: 'rgba(137, 205, 242, 0.2)', borderRadius: 120, transform: [{ scaleX: 1.3 }] },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  sealWrap: { width: 62, height: 62, alignItems: 'center', justifyContent: 'center', borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.38)', backgroundColor: 'rgba(255,255,255,0.12)' },
-  sealWrapWide: { width: 52, height: 52, borderRadius: 16 },
-  seal: { width: 51, height: 51 },
-  sealWide: { width: 42, height: 42 },
-  brandCopy: { flex: 1 },
-  brand: { color: '#fff', fontSize: 21, lineHeight: 24, fontWeight: '900', letterSpacing: -0.4 },
-  brandSub: { color: '#bce1f7', fontSize: 9, lineHeight: 12, fontWeight: '900', letterSpacing: 2.1 },
-  heroCopy: { maxWidth: 440, marginTop: 10 },
-  accessPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, backgroundColor: 'rgba(6, 28, 48, 0.6)', borderWidth: 1, borderColor: 'rgba(255, 227, 155, 0.3)' },
-  accessText: { color: '#ffe39b', fontSize: 8, fontWeight: '900', letterSpacing: 1.05 },
-  heroTitle: { color: '#fff', maxWidth: 390, marginTop: 8, fontSize: 22, lineHeight: 27, fontWeight: '900', letterSpacing: -0.5 },
-  heroText: { color: '#dcecf7', maxWidth: 420, marginTop: 6, fontSize: 11, lineHeight: 17 },
-  heroFooter: { display: 'none', color: '#bcd5e5', fontSize: 8, fontWeight: '800', letterSpacing: 1.1 },
-  formPane: { flex: 1, alignSelf: 'center', paddingTop: 12, paddingBottom: 10 },
-  formPaneWide: { alignSelf: 'stretch', justifyContent: 'center', paddingHorizontal: 42, paddingVertical: 28 },
-  formBody: { flex: 1, width: '100%', minHeight: 0 },
-  formBodyWide: { alignSelf: 'center' },
-  formBodyCentered: { flex: 1, justifyContent: 'center' },
-  formHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  headingIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: '#e3f1fa', borderWidth: 1, borderColor: '#c5dfef' },
-  headingCopy: { flex: 1, minWidth: 0 },
-  title: { color: authColors.ink, fontSize: 24, lineHeight: 29, fontWeight: '900', letterSpacing: -0.45 },
-  subtitle: { color: authColors.muted, marginTop: 2, fontSize: 11, lineHeight: 16 },
-  footer: { color: '#7a8da0', marginTop: 8, textAlign: 'center', fontSize: 9, lineHeight: 13, fontWeight: '700' },
-});
+function Brand({ wide }: { wide: boolean }) {
+  return (
+    <View style={[styles.brandRow, wide ? styles.brandRowWide : styles.brandRowMobile]}>
+      <Image source={officialSeal} resizeMode="contain" style={[styles.seal, wide ? styles.sealWide : styles.sealMobile]} />
+      <View style={[styles.brandDivider, !wide && styles.brandDividerMobile]} />
+      <View style={styles.brandCopy}>
+        <Text style={[styles.brand, !wide && styles.brandMobile]}>CDRRMD</Text>
+        <Text style={[styles.brandSub, !wide && styles.brandSubMobile]}>CALAMBA CITY</Text>
+      </View>
+    </View>
+  );
+}
 
+function Heading({ title, subtitle, wide, compact = false }: { title: string; subtitle: string; wide: boolean; compact?: boolean }) {
+  return (
+    <View style={[styles.headingArea, wide && styles.headingAreaWide, compact && styles.headingAreaCompact]}>
+      <View style={styles.formHeading}>
+        <View style={[styles.headingIcon, wide && styles.headingIconWide, compact && styles.headingIconCompact]}>
+          <MaterialCommunityIcons name="shield-check-outline" size={compact ? 30 : wide ? 34 : 25} color={authColors.blue} />
+        </View>
+        <View style={styles.headingCopy}>
+          <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, compact && styles.titleCompact]}>{title}</Text>
+          <Text numberOfLines={wide ? undefined : 2} style={[styles.subtitle, wide && styles.subtitleWide, compact && styles.subtitleCompact]}>{subtitle}</Text>
+        </View>
+      </View>
+      <View style={[styles.goldRule, compact && styles.goldRuleCompact]} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  rootWide: { flex: 1, minHeight: 0, overflow: 'hidden', backgroundColor: authColors.ice },
+  brandRow: { position: 'absolute', zIndex: 2, flexDirection: 'row', alignItems: 'center' },
+  brandRowWide: { left: '5.9%', top: '4.4%', gap: 20 },
+  brandRowMobile: { left: 20, right: 12, top: 17, gap: 12 },
+  brandCopy: { flexShrink: 1, minWidth: 0 },
+  seal: { backgroundColor: 'transparent' },
+  sealWide: { width: 92, height: 92 },
+  sealMobile: { width: 52, height: 52 },
+  brandDivider: { width: 3, height: 76, marginLeft: -3, marginRight: 12, backgroundColor: 'rgba(255,255,255,0.96)' },
+  brandDividerMobile: { width: 2, height: 50, marginLeft: -2, marginRight: 0 },
+  brand: { color: '#fff', fontSize: 48, lineHeight: 53, fontWeight: '800', letterSpacing: -1.25 },
+  brandMobile: { fontSize: 27, lineHeight: 31, letterSpacing: -0.7 },
+  brandSub: { color: '#fff', fontSize: 20, lineHeight: 27, fontWeight: '400', letterSpacing: 5.3 },
+  brandSubMobile: { fontSize: 11, lineHeight: 16, letterSpacing: 3.2 },
+  formPaneWide: { position: 'absolute', left: '53.1%', right: '3%', top: '2.4%', bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  formCard: { overflow: 'hidden', borderWidth: 1, borderColor: '#c9d7df', backgroundColor: 'rgba(255,255,255,0.975)', shadowColor: authColors.navyDeep, shadowOpacity: 0.18, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  loginCardWide: { borderRadius: 34, paddingHorizontal: 39, paddingTop: 31, paddingBottom: 28 },
+  registerCardWide: { borderRadius: 30, paddingHorizontal: 34, paddingTop: 25, paddingBottom: 22 },
+  headingArea: { marginBottom: 17 },
+  headingAreaWide: { marginBottom: 23 },
+  headingAreaCompact: { marginBottom: 15 },
+  formHeading: { flexDirection: 'row', alignItems: 'center', gap: 17 },
+  headingIcon: { width: 55, height: 55, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#d9effc' },
+  headingIconWide: { width: 77, height: 77, borderRadius: 19 },
+  headingIconCompact: { width: 66, height: 66, borderRadius: 17 },
+  headingCopy: { flex: 1, minWidth: 0 },
+  title: { color: authColors.ink, fontSize: 25, lineHeight: 30, fontWeight: '800', letterSpacing: -0.65 },
+  titleWide: { fontSize: 39, lineHeight: 45, letterSpacing: -1.45 },
+  titleCompact: { fontSize: 34, lineHeight: 40, letterSpacing: -1.15 },
+  subtitle: { flexShrink: 1, maxWidth: '100%', color: authColors.muted, marginTop: 2, fontSize: 11, lineHeight: 17 },
+  subtitleWide: { marginTop: 2, fontSize: 15, lineHeight: 22 },
+  subtitleCompact: { fontSize: 14, lineHeight: 20 },
+  goldRule: { height: 4, marginTop: 20, backgroundColor: '#c7a900' },
+  goldRuleCompact: { marginTop: 14 },
+  childrenWide: { flex: 1, minHeight: 0, alignSelf: 'stretch' },
+  loginChildrenWide: { justifyContent: 'flex-start' },
+  rootMobile: { flex: 1, minHeight: 0, backgroundColor: authColors.ice },
+  mobileFormPane: { flex: 1, minHeight: 0, marginTop: -1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, overflow: 'hidden', backgroundColor: authColors.ice },
+  formCardMobile: { flex: 1, width: 'auto', minHeight: 0, alignSelf: 'stretch', borderRadius: 23, paddingHorizontal: 17, paddingTop: 17, paddingBottom: 13 },
+  mobileChildren: { flex: 1, minHeight: 0, alignSelf: 'stretch' },
+});
