@@ -176,8 +176,24 @@ export async function requireEmergencyRoutingLocation(recentLocation?: LiveLocat
  */
 export async function watchLiveLocation(
   onLocation: (location: LiveLocation) => void,
+  onError?: (message: string) => void,
 ): Promise<LiveLocationSubscription | null> {
-  if (Platform.OS === 'web') return null;
+  if (Platform.OS === 'web') {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => onLocation({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracyMeters: position.coords.accuracy,
+        capturedAt: position.timestamp,
+      }),
+      (error) => onError?.(error.code === error.PERMISSION_DENIED
+        ? 'Location permission was blocked in the browser.'
+        : 'The live high-accuracy location stream was interrupted.'),
+      { enableHighAccuracy: true, timeout: LOCATION_TIMEOUT_MS, maximumAge: 0 },
+    );
+    return { remove: () => navigator.geolocation.clearWatch(watchId) };
+  }
 
   const permission = await Location.getForegroundPermissionsAsync();
   if (permission.status !== 'granted' || !(await Location.hasServicesEnabledAsync())) return null;

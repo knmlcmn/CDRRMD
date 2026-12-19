@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { AppState, Modal, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText as Text } from '../../components/Typography';
 import PlatformMap from '../../components/PlatformMap';
@@ -107,6 +107,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
   useEffect(() => {
     let active = true;
     let locationBusy = false;
+    let pendingLocation: LiveLocation | null = null;
     let watcher: LiveLocationSubscription | null = null;
 
     async function publishLocation(nextLocation: LiveLocation) {
@@ -117,29 +118,36 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
         setLocation(nextLocation);
       }
       setLocationError('');
+      pendingLocation = nextLocation;
       if (locationBusy) return;
       locationBusy = true;
       try {
-        const { data } = await updateResponderLocation(nextLocation);
-        if (!active) return;
-        if (data.rerouted) setNotice(`Route updated to ${data.evacuationAreaName || 'the nearest available evacuation center'}.`);
-        else if (data.routeTransitioned) setNotice(`Pickup zone validated. The route now leads to ${data.evacuationAreaName || 'the assigned evacuation center'}.`);
-        else if (data.routeArrival?.reason === 'grossly-inaccurate-fix' || data.routeArrival?.reason === 'stale-or-future-fix') {
-          setNotice('Automatic route transition is waiting for a fresh, usable GPS fix.');
-        } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone'
-          && Number(data.routeArrival.distanceMeters) <= 25) {
-          setNotice('The responder is nearby, but automatic rerouting is waiting for GPS uncertainty to narrow.');
-        } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone') {
-          setNotice('');
+        while (active && pendingLocation) {
+          const locationToPublish = pendingLocation;
+          pendingLocation = null;
+          try {
+            const { data } = await updateResponderLocation(locationToPublish);
+            if (!active) return;
+            if (data.rerouted) setNotice(`Route updated to ${data.evacuationAreaName || 'the nearest available evacuation center'}.`);
+            else if (data.routeTransitioned) setNotice(`Pickup zone validated. The route now leads to ${data.evacuationAreaName || 'the assigned evacuation center'}.`);
+            else if (data.routeArrival?.reason === 'grossly-inaccurate-fix' || data.routeArrival?.reason === 'stale-or-future-fix') {
+              setNotice('Automatic route transition is waiting for a fresh, usable GPS fix.');
+            } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone'
+              && Number(data.routeArrival.distanceMeters) <= 25) {
+              setNotice('The responder is nearby, but automatic rerouting is waiting for GPS uncertainty to narrow.');
+            } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone') {
+              setNotice('');
+            }
+            if (data.routeTransitioned && data.backupRequestId) {
+              setAssignments((current) => current.map((item) => item.backup_request_id === data.backupRequestId
+                ? { ...item, route_to_evacuation_at: item.route_to_evacuation_at || new Date().toISOString() }
+                : item));
+            }
+            if (data.rerouted || data.routeTransitioned) void refresh();
+          } catch (caught) {
+            if (active) handleApiError(caught, 'Unable to update your live responder location.');
+          }
         }
-        if (data.routeTransitioned && data.backupRequestId) {
-          setAssignments((current) => current.map((item) => item.backup_request_id === data.backupRequestId
-            ? { ...item, route_to_evacuation_at: item.route_to_evacuation_at || new Date().toISOString() }
-            : item));
-        }
-        if (data.rerouted || data.routeTransitioned) void refresh();
-      } catch (caught) {
-        if (active) handleApiError(caught, 'Unable to update your live responder location.');
       } finally {
         locationBusy = false;
       }
@@ -164,27 +172,20 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
 
     async function startTracking() {
       await updateLocation(true);
-      if (!active || Platform.OS === 'web') return;
+      if (!active) return;
       try {
-        watcher = await watchLiveLocation((nextLocation) => { void publishLocation(nextLocation); });
+        watcher = await watchLiveLocation(
+          (nextLocation) => { void publishLocation(nextLocation); },
+          (message) => { if (active) setLocationError(message); },
+        );
       } catch (caught) {
         if (active && !locationRef.current) handleApiError(caught, 'Unable to start live responder location tracking.');
       }
     }
 
     void startTracking();
-    const webTimer = Platform.OS === 'web'
-      ? setInterval(() => void updateLocation(false), 10000)
-      : null;
-    // Refresh the server timestamp even while the responder is stationary and
-    // Android therefore has no new distance-based watcher event to deliver.
-    const serverTimer = setInterval(() => {
-      if (locationRef.current) void publishLocation(locationRef.current);
-    }, 15000);
     return () => {
       active = false;
-      if (webTimer) clearInterval(webTimer);
-      clearInterval(serverTimer);
       watcher?.remove();
     };
   }, [handleApiError, refresh]);

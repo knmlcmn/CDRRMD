@@ -17,7 +17,7 @@ test('web and Android submit GPS quality metadata used by arrival validation', (
   assert.match(service, /accuracyMeters: location\.accuracyMeters/);
   assert.match(service, /capturedAt: location\.capturedAt/);
   assert.match(service, /const observationAgeMs = Number\.isFinite\(capturedAt\)[\s\S]*Math\.max\(0, Date\.now\(\) - capturedAt\)/);
-  assert.match(assignments, /updateResponderLocation\(nextLocation\)/);
+  assert.match(assignments, /updateResponderLocation\(locationToPublish\)/);
   assert.match(rescueRequest, /locationCapturedAt: authoritativeLocation\.capturedAt/);
   assert.match(rescueRequest, /locationAccuracyMeters: authoritativeLocation\.accuracyMeters/);
 });
@@ -42,11 +42,15 @@ test('route transition refreshes assignment state without claiming physical pick
   assert.match(assignments, /Rescue and arrival still require the existing physical confirmations/);
 });
 
-test('arrival tracking reuses the existing watcher and poller without imposing multi-fix waiting', () => {
+test('arrival tracking uses OS watchers without imposing polling or multi-fix waiting', () => {
   assert.match(locationAccess, /timeInterval: 5000/);
   assert.match(locationAccess, /distanceInterval: 0/);
   assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.BestForNavigation/);
-  assert.match(assignments, /setInterval\(\(\) => void updateLocation\(false\), 10000\)/);
+  assert.match(locationAccess, /navigator\.geolocation\.watchPosition/);
+  assert.match(locationAccess, /enableHighAccuracy: true/);
+  assert.match(assignments, /pendingLocation = nextLocation/);
+  assert.match(assignments, /while \(active && pendingLocation\)/);
+  assert.doesNotMatch(assignments, /webTimer|serverTimer/);
   assert.match(assignments, /fresh, usable GPS fix/);
   assert.match(assignments, /One fresh, usable GPS fix inside the bounded pickup zone/);
   assert.doesNotMatch(assignments, /consecutiveFixCount\}\/3 GPS fixes/);
