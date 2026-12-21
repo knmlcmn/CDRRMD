@@ -36,6 +36,9 @@ jobs:
           [[ "$REVIEWED_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$REVIEWED_RELEASE_SHA"
 
+      - name: Enforce canonical release preflight
+        run: npm run release:preflight -- --ci
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

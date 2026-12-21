@@ -12,8 +12,8 @@
     "preandroid": "npm run clear:port",
     "android": "expo start --android --port 8081",
     "ios": "expo start --ios",
-    "ota:production": "npx eas-cli update --channel production --platform android --environment production",
-    "build:production:android": "npx eas-cli build --platform android --profile production",
+    "ota:production": "npm --prefix .. run release:preflight && npx eas-cli update --channel production --platform android --environment production",
+    "build:production:android": "npm --prefix .. run release:preflight && npx eas-cli build --platform android --profile production",
     "preweb": "npm run clear:port",
     "web": "expo start --web --port 8081",
     "web:build": "expo export --platform web"

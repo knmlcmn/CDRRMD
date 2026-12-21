@@ -13,6 +13,11 @@
     "dev:user:mobile": "npm --workspace user-app run start:tunnel -- --clear",
     "perf:benchmark": "npm --workspace backend run perf:benchmark",
     "perf:load": "npm --workspace backend run perf:load",
+    "repo:audit": "node scripts/repositoryAudit.js",
+    "release:preflight": "node scripts/releasePreflight.js",
+    "deploy:backend:production": "node scripts/vercelProductionDeploy.js backend",
+    "deploy:user:production": "node scripts/vercelProductionDeploy.js user-app",
+    "deploy:admin:production": "node scripts/vercelProductionDeploy.js admin-web",
     "test": "echo \"No automated tests configured yet\""
   },
   "keywords": [],

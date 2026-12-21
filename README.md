@@ -78,13 +78,24 @@ the backend rain-impact weather feed and can be toggled from the map layers.
 
 ## Deploying on Vercel
 
-Create the Vercel projects from this same repository and set each project's
+Use only the verified existing Vercel projects linked to this repository. Do
+not create or interactively link a project during a release. Each project's
 **Root Directory** as follows:
 
 | Vercel project | Root Directory | Required environment variables |
 | --- | --- | --- |
 | API | `backend` | `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `OTP_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `CORS_ORIGINS`, `NODE_ENV=production` |
+| Resident web app | `user-app` | `EXPO_PUBLIC_API_BASE_URL=https://<api-project>.vercel.app/api` |
 | Unified staff portal | `admin-web` | `VITE_API_BASE_URL=https://<api-project>.vercel.app/api` |
+
+Before any production release, run `npm run release:preflight`. It is a
+read-only, fail-closed check requiring the canonical `CDRRMD` checkout, clean
+`main`, exactly one registered worktree, and `HEAD` equal to both local and live
+`origin/main`. `npm run repo:audit` performs the local read-only audit. Keep all
+work on branches in this canonical checkout; additional worktrees block release.
+The guarded production commands are `npm run deploy:backend:production`,
+`npm run deploy:user:production`, and `npm run deploy:admin:production`. Each
+also verifies its exact existing local project link before Vercel can run.
 
 `DATABASE_URL` must be a hosted PostgreSQL connection string (for example from
 Neon or Supabase). `localhost` on Vercel refers to the Vercel function itself,
