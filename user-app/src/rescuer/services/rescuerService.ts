@@ -46,6 +46,7 @@ export function updateResponderLocation(location: LiveLocation) {
     backupRequestId?: number;
     routeTransitioned?: boolean;
     routingToEvacuation?: boolean;
+    routeToEvacuationAt?: string | null;
     routeArrival?: {
       accepted?: boolean;
       arrived?: boolean;
@@ -54,7 +55,10 @@ export function updateResponderLocation(location: LiveLocation) {
       distanceMeters?: number;
     } | null;
     rerouted?: boolean;
+    evacuationAreaId?: number | null;
     evacuationAreaName?: string | null;
+    evacuationLatitude?: number | null;
+    evacuationLongitude?: number | null;
   }>('/rescuers/location', {
     latitude: location.latitude,
     longitude: location.longitude,

@@ -12,6 +12,7 @@ const rescueRequest = fs.readFileSync(path.join(root, 'src/screens/RescueMapScre
 const trackerMapRuntime = fs.readFileSync(path.join(root, 'src/utils/calambaMapHtml.ts'), 'utf8');
 const locationAccess = fs.readFileSync(path.join(root, 'src/services/locationAccess.ts'), 'utf8');
 const canonicalResponderMap = fs.readFileSync(path.join(root, '../admin-web/src/utils/calambaMapHtml.ts'), 'utf8');
+const backendController = fs.readFileSync(path.join(root, '../backend/src/controllers/rescuerController.js'), 'utf8');
 
 test('web and Android submit GPS quality metadata used by arrival validation', () => {
   assert.match(service, /accuracyMeters: location\.accuracyMeters/);
@@ -50,10 +51,34 @@ test('arrival tracking uses OS watchers without imposing polling or multi-fix wa
   assert.match(locationAccess, /enableHighAccuracy: true/);
   assert.match(assignments, /pendingLocation = nextLocation/);
   assert.match(assignments, /while \(active && pendingLocation\)/);
+  assert.match(assignments, /watchLiveLocation\([\s\S]*true,[\s\S]*if \(active && !watcher\) await updateLocation\(false\)/);
+  assert.doesNotMatch(assignments, /await updateLocation\(true\)/);
   assert.doesNotMatch(assignments, /webTimer|serverTimer/);
   assert.match(assignments, /fresh, usable GPS fix/);
   assert.match(assignments, /One fresh, usable GPS fix inside the bounded pickup zone/);
   assert.doesNotMatch(assignments, /consecutiveFixCount\}\/3 GPS fixes/);
+});
+
+test('persisted transition destination is applied before the next assignment refresh', () => {
+  assert.match(backendController, /routeToEvacuationAt: assignment\.route_to_evacuation_at/);
+  assert.match(backendController, /evacuationLatitude: assignment\.evacuation_latitude/);
+  assert.match(backendController, /evacuationLongitude: assignment\.evacuation_longitude/);
+  assert.match(assignments, /\(data\.routeTransitioned \|\| data\.rerouted\) && data\.backupRequestId/);
+  assert.match(assignments, /route_to_evacuation_at: data\.routeToEvacuationAt/);
+  assert.match(assignments, /evacuation_latitude: Number\.isFinite\(Number\(data\.evacuationLatitude\)\)/);
+  assert.match(assignments, /evacuation_longitude: Number\.isFinite\(Number\(data\.evacuationLongitude\)\)/);
+});
+
+test('resident tracker revalidates centers on a bound and routes from persisted destination coordinates', () => {
+  assert.match(residentStatus, /EVACUATION_AREA_REVALIDATE_MS = 60_000/);
+  assert.match(residentStatus, /evacuationAreasCheckedAtRef\.current/);
+  assert.match(residentStatus, /loadEvacuationAreas\(destinationChanged\)/);
+  assert.match(residentStatus, /const explicitDestination = Number\.isFinite\(normalized\.evacuation_latitude\)/);
+  assert.match(residentStatus, /routingToEvacuation[\s\S]*explicitDestination \|\|/);
+  assert.match(residentStatus, /name: report\?\.evacuation_area_name \|\| designatedArea\?\.name/);
+  assert.match(residentStatus, /latitude: Number\(designatedLatitude\)/);
+  assert.match(residentStatus, /longitude: Number\(designatedLongitude\)/);
+  assert.equal((residentStatus.match(/api\.get\('\/content\/evacuation-areas'\)/g) || []).length, 1);
 });
 
 test('the original below-map records reuse the lightweight summary and existing refresh', () => {

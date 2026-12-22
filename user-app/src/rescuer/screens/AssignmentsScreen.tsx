@@ -138,9 +138,18 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
             } else if (data.routeArrival?.reason === 'outside-bounded-arrival-zone') {
               setNotice('');
             }
-            if (data.routeTransitioned && data.backupRequestId) {
+            if ((data.routeTransitioned || data.rerouted) && data.backupRequestId) {
               setAssignments((current) => current.map((item) => item.backup_request_id === data.backupRequestId
-                ? { ...item, route_to_evacuation_at: item.route_to_evacuation_at || new Date().toISOString() }
+                ? {
+                    ...item,
+                    route_to_evacuation_at: data.routeToEvacuationAt || item.route_to_evacuation_at || new Date().toISOString(),
+                    evacuation_area_id: data.evacuationAreaId ?? item.evacuation_area_id,
+                    evacuation_area_name: data.evacuationAreaName || item.evacuation_area_name,
+                    evacuation_latitude: Number.isFinite(Number(data.evacuationLatitude))
+                      ? Number(data.evacuationLatitude) : item.evacuation_latitude,
+                    evacuation_longitude: Number.isFinite(Number(data.evacuationLongitude))
+                      ? Number(data.evacuationLongitude) : item.evacuation_longitude,
+                  }
                 : item));
             }
             if (data.rerouted || data.routeTransitioned) void refresh();
@@ -171,13 +180,16 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     }
 
     async function startTracking() {
-      await updateLocation(true);
-      if (!active) return;
       try {
         watcher = await watchLiveLocation(
           (nextLocation) => { void publishLocation(nextLocation); },
           (message) => { if (active) setLocationError(message); },
+          true,
         );
+        // Start the navigation-grade stream without waiting behind a separate
+        // one-shot fix. Fall back only if the OS cannot create a watcher; this
+        // does not add another polling loop.
+        if (active && !watcher) await updateLocation(false);
       } catch (caught) {
         if (active && !locationRef.current) handleApiError(caught, 'Unable to start live responder location tracking.');
       }

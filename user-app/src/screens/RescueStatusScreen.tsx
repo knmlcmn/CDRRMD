@@ -53,6 +53,8 @@ type EvacuationArea = {
   created_at: string;
 };
 
+const EVACUATION_AREA_REVALIDATE_MS = 60_000;
+
 function normalizeStatus(value?: string | null): RescueStatus {
   const normalized = String(value || 'pending').toLowerCase();
   if (normalized === 'accepted') {
@@ -103,6 +105,43 @@ export default function RescueStatusScreen() {
   const hasReportRef = useRef(false);
   const lastRouteKeyRef = useRef('');
   const syncInFlightRef = useRef(false);
+  const evacuationAreasRef = useRef<EvacuationArea[]>([]);
+  const evacuationAreasCheckedAtRef = useRef(0);
+  const evacuationAreasRequestRef = useRef<Promise<void> | null>(null);
+  const evacuationAreaSnapshotKeyRef = useRef('');
+
+  const loadEvacuationAreas = useCallback(async (force = false) => {
+    if (!force && Date.now() - evacuationAreasCheckedAtRef.current < EVACUATION_AREA_REVALIDATE_MS) return;
+    if (evacuationAreasRequestRef.current) return evacuationAreasRequestRef.current;
+    evacuationAreasCheckedAtRef.current = Date.now();
+    const request = (async () => {
+      const areas = await api.get('/content/evacuation-areas').then((res) => (Array.isArray(res.data) ? res.data : []));
+      const activeAreas: EvacuationArea[] = areas
+        .map((item: any) => ({
+          id: Number(item?.id),
+          name: String(item?.name || 'Evacuation Area'),
+          barangay: String(item?.barangay || 'Calamba'),
+          latitude: Number(item?.latitude),
+          longitude: Number(item?.longitude),
+          capacity: Number(item?.capacity || 0),
+          evacuees: Number(item?.evacuees || 0),
+          is_active: item?.is_active !== false,
+          created_at: String(item?.created_at || ''),
+        }))
+        .filter((item: EvacuationArea) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude));
+      evacuationAreasRef.current = activeAreas;
+      setEvacuationAreas((current) => keepIfEqual(current, activeAreas));
+    })();
+    evacuationAreasRequestRef.current = request;
+    try {
+      await request;
+    } catch {
+      // Keep the bounded retry window even when metadata loading fails;
+      // persisted report coordinates remain authoritative for the live route.
+    } finally {
+      if (evacuationAreasRequestRef.current === request) evacuationAreasRequestRef.current = null;
+    }
+  }, []);
 
   const loadStatus = useCallback(async () => {
     if (!reportId) {
@@ -151,6 +190,16 @@ export default function RescueStatusScreen() {
       hasReportRef.current = true;
       setReport((current) => keepIfEqual(current, normalized));
       setError(null);
+      const evacuationSnapshotKey = [
+        normalized.evacuation_area_id,
+        normalized.evacuation_area_name,
+        normalized.evacuation_latitude,
+        normalized.evacuation_longitude,
+      ].join(':');
+      const destinationChanged = Boolean(evacuationAreaSnapshotKeyRef.current)
+        && evacuationAreaSnapshotKeyRef.current !== evacuationSnapshotKey;
+      evacuationAreaSnapshotKeyRef.current = evacuationSnapshotKey;
+      void loadEvacuationAreas(destinationChanged);
 
       const nextStatus = normalizeStatus(normalized.status);
       if (!Number.isFinite(normalized.latitude) || !Number.isFinite(normalized.longitude) || nextStatus === 'pending' || nextStatus === 'declined' || nextStatus === 'resolved') {
@@ -162,44 +211,22 @@ export default function RescueStatusScreen() {
         return;
       }
 
-      const areas = await api.get('/content/evacuation-areas').then((res) => (Array.isArray(res.data) ? res.data : []));
-      const activeAreas: EvacuationArea[] = areas
-        .map((item: any) => ({
-          id: Number(item?.id),
-          name: String(item?.name || 'Evacuation Area'),
-          barangay: String(item?.barangay || 'Calamba'),
-          latitude: Number(item?.latitude),
-          longitude: Number(item?.longitude),
-          capacity: Number(item?.capacity || 0),
-          evacuees: Number(item?.evacuees || 0),
-          is_active: item?.is_active !== false,
-          created_at: String(item?.created_at || ''),
-        }))
-        .filter((item: EvacuationArea) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude));
-      setEvacuationAreas((current) => keepIfEqual(current, activeAreas));
-
-      if (activeAreas.length === 0) {
-        lastRouteKeyRef.current = '';
-        setEtaMinutes(null);
-        setDistanceKm(null);
-        setRouteCoordinates((current) => keepIfEqual(current, []));
-        setLoading(false);
-        return;
-      }
-
       const incidentPoint = { latitude: Number(normalized.latitude), longitude: Number(normalized.longitude) };
-      const designatedArea = activeAreas.find((area) => area.id === normalized.evacuation_area_id)
-        || activeAreas.map((area) => ({ area, dist: distanceSquared(area, incidentPoint) })).sort((a, b) => a.dist - b.dist)[0]?.area;
+      const explicitDestination = Number.isFinite(normalized.evacuation_latitude) && Number.isFinite(normalized.evacuation_longitude)
+        ? { latitude: Number(normalized.evacuation_latitude), longitude: Number(normalized.evacuation_longitude) }
+        : null;
+      const designatedArea = evacuationAreasRef.current.find((area) => area.id === normalized.evacuation_area_id)
+        || evacuationAreasRef.current.map((area) => ({ area, dist: distanceSquared(area, incidentPoint) })).sort((a, b) => a.dist - b.dist)[0]?.area;
       const responderPoint = normalized.responder_acknowledged_at
         && Number.isFinite(normalized.rescuer_latitude) && Number.isFinite(normalized.rescuer_longitude)
         ? { latitude: Number(normalized.rescuer_latitude), longitude: Number(normalized.rescuer_longitude) }
         : null;
       const routingToEvacuation = Boolean(normalized.route_to_evacuation_at || normalized.picked_up_at);
-      const routeDestination = routingToEvacuation && designatedArea
-        ? { latitude: designatedArea.latitude, longitude: designatedArea.longitude }
+      const routeDestination = routingToEvacuation
+        ? explicitDestination || (designatedArea ? { latitude: designatedArea.latitude, longitude: designatedArea.longitude } : null)
         : incidentPoint;
 
-      if (!responderPoint) {
+      if (!responderPoint || !routeDestination) {
         lastRouteKeyRef.current = '';
         setEtaMinutes(null);
         setDistanceKm(null);
@@ -236,11 +263,12 @@ export default function RescueStatusScreen() {
       syncInFlightRef.current = false;
       setLoading(false);
     }
-  }, [reportId]);
+  }, [loadEvacuationAreas, reportId]);
 
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
+      void loadEvacuationAreas();
       loadStatus().catch(() => {
         setLoading(false);
       });
@@ -252,7 +280,7 @@ export default function RescueStatusScreen() {
       return () => {
         clearInterval(timer);
       };
-    }, [loadStatus]),
+    }, [loadEvacuationAreas, loadStatus]),
   );
 
   const status = normalizeStatus(report?.status);
@@ -320,19 +348,21 @@ export default function RescueStatusScreen() {
     if (designatedId == null) return [];
 
     const designatedArea = evacuationAreas.find((area) => area.id === designatedId);
-    if (designatedArea) return [designatedArea];
-
-    if (!Number.isFinite(designatedLatitude) || !Number.isFinite(designatedLongitude)) return [];
+    if (!Number.isFinite(designatedLatitude) || !Number.isFinite(designatedLongitude)) {
+      return designatedArea ? [designatedArea] : [];
+    }
     return [{
+      ...(designatedArea || {
+        barangay: 'Calamba',
+        capacity: 0,
+        evacuees: 0,
+        is_active: true,
+        created_at: '',
+      }),
       id: designatedId,
-      name: report?.evacuation_area_name || 'Designated Evacuation Center',
-      barangay: 'Calamba',
+      name: report?.evacuation_area_name || designatedArea?.name || 'Designated Evacuation Center',
       latitude: Number(designatedLatitude),
       longitude: Number(designatedLongitude),
-      capacity: 0,
-      evacuees: 0,
-      is_active: true,
-      created_at: '',
     }];
   }, [evacuationAreas, report?.evacuation_area_id, report?.evacuation_area_name, report?.evacuation_latitude, report?.evacuation_longitude]);
   const mapHtml = useMemo(() => buildCalambaMapHtml(

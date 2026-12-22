@@ -177,6 +177,7 @@ export async function requireEmergencyRoutingLocation(recentLocation?: LiveLocat
 export async function watchLiveLocation(
   onLocation: (location: LiveLocation) => void,
   onError?: (message: string) => void,
+  requestPermission = false,
 ): Promise<LiveLocationSubscription | null> {
   if (Platform.OS === 'web') {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
@@ -195,7 +196,9 @@ export async function watchLiveLocation(
     return { remove: () => navigator.geolocation.clearWatch(watchId) };
   }
 
-  const permission = await Location.getForegroundPermissionsAsync();
+  const permission = requestPermission
+    ? await Location.requestForegroundPermissionsAsync()
+    : await Location.getForegroundPermissionsAsync();
   if (permission.status !== 'granted' || !(await Location.hasServicesEnabledAsync())) return null;
 
   return Location.watchPositionAsync(

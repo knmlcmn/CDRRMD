@@ -72,7 +72,7 @@ async function findAvailableEvacuationAreaCandidates(
   const excludesReport = Number.isSafeInteger(excludedId) && excludedId > 0;
   const summarySql = reservationSummary(excludesReport ? '$2' : '');
   const preferredId = Number(preferredAreaId);
-  let reachablePreferred = null;
+  let eligiblePreferred = null;
   const requiredBarangay = String(barangayName || '').trim();
   if (!requiredBarangay) return [];
 
@@ -94,16 +94,16 @@ async function findAvailableEvacuationAreaCandidates(
     const area = preferred.rows[0];
     if (area && (!allowOtherBarangays || isSupportedBarangay(area.barangay))
       && Number(area.total_evacuees) + requiredSlots <= Number(area.capacity)) {
+      eligiblePreferred = area;
+    }
+    if (requirePreferredArea) {
+      if (!eligiblePreferred) return [];
       const reachable = await rankReachableDestinations(
         { latitude, longitude },
-        [{ ...area, latitude: Number(area.latitude), longitude: Number(area.longitude) }],
+        [{ ...eligiblePreferred, latitude: Number(eligiblePreferred.latitude), longitude: Number(eligiblePreferred.longitude) }],
       );
-      if (reachable.length) {
-        if (requirePreferredArea) return [area];
-        reachablePreferred = area;
-      }
+      return Array.isArray(reachable) && reachable.length ? [eligiblePreferred] : [];
     }
-    if (requirePreferredArea) return [];
   } else if (requirePreferredArea) {
     return [];
   }
@@ -129,17 +129,24 @@ async function findAvailableEvacuationAreaCandidates(
   let candidateRows = allowOtherBarangays
     ? available.rows.filter((area) => isSupportedBarangay(area.barangay))
     : available.rows;
-  candidateRows = candidateRows.filter((area) => Number(area.id) !== Number(reachablePreferred?.id));
+  candidateRows = candidateRows.filter((area) => Number(area.id) !== Number(eligiblePreferred?.id));
+  const destinations = eligiblePreferred ? [eligiblePreferred, ...candidateRows] : candidateRows;
   const routed = await rankReachableDestinations(
     { latitude, longitude },
-    candidateRows.map((area) => ({
+    destinations.map((area) => ({
       ...area,
       latitude: Number(area.latitude),
       longitude: Number(area.longitude),
     })),
   );
-  const ranked = routed.map((candidate) => candidate.destination);
-  return reachablePreferred ? [reachablePreferred, ...ranked] : ranked;
+  if (!Array.isArray(routed)) return [];
+  const reachablePreferred = eligiblePreferred
+    ? routed.find((candidate) => Number(candidate.destination.id) === Number(eligiblePreferred.id))
+    : null;
+  const ranked = routed
+    .filter((candidate) => Number(candidate.destination.id) !== Number(eligiblePreferred?.id))
+    .map((candidate) => candidate.destination);
+  return reachablePreferred ? [reachablePreferred.destination, ...ranked] : ranked;
 }
 
 async function revalidateEvacuationAreaCandidates(

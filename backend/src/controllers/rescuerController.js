@@ -783,10 +783,13 @@ async function updateMyLocation(req, res) {
       distanceMeters: currentDistanceMeters == null ? null : Math.round(currentDistanceMeters),
       routeTransitioned,
       routingToEvacuation,
+      routeToEvacuationAt: assignment.route_to_evacuation_at || null,
       routeArrival,
       rerouted,
       evacuationAreaId: assignment.evacuation_area_id,
       evacuationAreaName: assignment.evacuation_area_name,
+      evacuationLatitude: assignment.evacuation_latitude,
+      evacuationLongitude: assignment.evacuation_longitude,
     });
   } catch (error) {
     await client.query('ROLLBACK');
