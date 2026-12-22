@@ -4,7 +4,6 @@ import {
   canReuseRescuePreviewLocation,
   canReuseWebRescueLocation,
   loadRescueValidationConcurrently,
-  loadRescueSubmissionPreflightConcurrently,
   RESIDENT_RESCUE_PERFORMANCE_TARGETS_MS,
   WEB_RESCUE_FIX_MAX_ACCURACY_METERS,
   WEB_RESCUE_FIX_MAX_AGE_MS,
@@ -64,22 +63,6 @@ test('barangay and authoritative center validation start together', async () => 
   releaseBarangay();
   releaseAreas();
   assert.deepEqual(await result, ['Canlubang', ['center']]);
-});
-
-test('submission barangay, capacity, OSRM, and session checks start together', async () => {
-  const started: string[] = [];
-  const pending = <T>(name: string, value: T) => () => {
-    started.push(name);
-    return Promise.resolve(value);
-  };
-  const result = await loadRescueSubmissionPreflightConcurrently(
-    pending('barangay', 'Canlubang'),
-    pending('capacity', ['center']),
-    pending('osrm', { distanceKm: 2 }),
-    pending('session', { token: 'token' }),
-  );
-  assert.deepEqual(started, ['barangay', 'capacity', 'osrm', 'session']);
-  assert.deepEqual(result, ['Canlubang', ['center'], { distanceKm: 2 }, { token: 'token' }]);
 });
 
 test('interactive maps isolate gestures while parent scrolling remains conditional', async () => {

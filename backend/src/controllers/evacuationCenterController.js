@@ -2,6 +2,8 @@ const pool = require('../config/db');
 const { httpError } = require('../utils/httpError');
 const { lockEvacuationCapacity } = require('../services/evacuationRoutingService');
 
+const INCOMING_CASE_PREDICATE = "status IN ('accepted', 'in_progress') AND (route_to_evacuation_at IS NOT NULL OR picked_up_at IS NOT NULL) AND evacuation_arrived_at IS NULL AND dispatch_arrived_at IS NULL";
+
 function requireBarangay(req) {
   if (req.user?.role !== 'barangay') throw httpError(403, 'Barangay access required.');
   const barangayName = String(req.user?.barangayName || '').trim();
@@ -49,7 +51,7 @@ async function listCases(req, res) {
   const view = String(req.query?.view || '').trim().toLowerCase();
   if (view) {
     const viewPredicates = {
-      incoming: '(route_to_evacuation_at IS NOT NULL OR picked_up_at IS NOT NULL) AND evacuation_arrived_at IS NULL AND dispatch_arrived_at IS NULL',
+      incoming: INCOMING_CASE_PREDICATE,
       outgoing: 'evacuation_arrived_at IS NOT NULL AND departure_requested_at IS NOT NULL AND departure_confirmed_at IS NULL',
       current: 'evacuation_arrived_at IS NOT NULL AND departure_confirmed_at IS NULL',
       resolved: "(status = 'resolved' OR evacuation_arrived_at IS NOT NULL)",
@@ -142,11 +144,38 @@ async function listCases(req, res) {
     center,
     // Every case list is jurisdiction-wide. The selected center is returned
     // only for its capacity and manual occupancy controls.
-    incoming: rows.filter((item) => (item.route_to_evacuation_at || item.picked_up_at) && !item.evacuation_arrived_at && !item.arrived_at),
+    incoming: rows.filter((item) => ['accepted', 'in_progress'].includes(item.status)
+      && (item.route_to_evacuation_at || item.picked_up_at) && !item.evacuation_arrived_at && !item.arrived_at),
     outgoing: rows.filter((item) => item.evacuation_arrived_at && item.departure_requested_at && !item.departure_confirmed_at),
     current: rows.filter((item) => item.evacuation_arrived_at && !item.departure_confirmed_at),
     resolved: rows.filter((item) => item.status === 'resolved' || item.evacuation_arrived_at),
   });
+}
+
+async function countIncomingArrivals(barangayName) {
+  const { rows } = await pool.query(
+    `WITH cases AS (
+       SELECT ir.status, ir.evacuation_arrived_at,
+              dispatch.picked_up_at, dispatch.route_to_evacuation_at,
+              dispatch.arrived_at AS dispatch_arrived_at
+       FROM incident_reports ir
+       JOIN evacuation_areas ea ON ea.id = ir.evacuation_area_id
+       LEFT JOIN LATERAL (
+         SELECT br.picked_up_at, br.route_to_evacuation_at, br.arrived_at
+         FROM backup_requests br
+         WHERE br.report_id = ir.id AND br.declined_at IS NULL
+         ORDER BY br.route_to_evacuation_at DESC NULLS LAST, br.picked_up_at DESC NULLS LAST,
+           CASE WHEN br.dispatch_type = 'barangay_responder' THEN 0 ELSE 1 END, br.id DESC
+         LIMIT 1
+       ) dispatch ON TRUE
+       WHERE ir.report_type = 'rescue' AND ea.barangay_id = (
+         SELECT id FROM barangays WHERE LOWER(name) = LOWER($1) LIMIT 1
+       )
+     )
+     SELECT COUNT(*)::int AS count FROM cases WHERE ${INCOMING_CASE_PREDICATE}`,
+    [barangayName],
+  );
+  return Number(rows[0]?.count || 0);
 }
 
 async function updateManualCount(req, res) {
@@ -318,4 +347,4 @@ async function confirmDeparture(req, res) {
   }
 }
 
-module.exports = { listCenters, listCases, updateManualCount, confirmArrival, recordDeparture, confirmDeparture };
+module.exports = { listCenters, listCases, countIncomingArrivals, updateManualCount, confirmArrival, recordDeparture, confirmDeparture };

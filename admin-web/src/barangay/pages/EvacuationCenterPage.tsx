@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../services/apiClient';
-import BarangayShell from '../components/BarangayShell';
+import BarangayShell, { useBarangayIncomingArrivals } from '../components/BarangayShell';
 import { startStaggeredPolling } from '../../utils/staggeredPolling';
 
 type Props = {
@@ -75,6 +75,7 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
   const [savingCount, setSavingCount] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const { count: incomingArrivalCount, setCount: setIncomingArrivalCount } = useBarangayIncomingArrivals();
 
   const selectedCenter = centers.find((center) => center.id === centerId) || null;
 
@@ -127,6 +128,7 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
     setBusyId(reportId); setError(''); setNotice('');
     try {
       await api.patch(`/barangay/evacuation-centers/${targetCenterId}/cases/${reportId}/${path}`);
+      if (path === 'arrival') setIncomingArrivalCount((current) => Math.max(0, current - 1));
       await Promise.all([centerId ? loadCases(centerId) : Promise.resolve(), loadCenters()]);
       setNotice(success);
     } catch (error: unknown) {
@@ -200,7 +202,7 @@ export default function EvacuationCenterPage({ barangayName, onLogout, onOpenDas
 
         <div className="active-list-scroll flex w-full gap-2 overflow-x-auto overscroll-x-contain border-b border-slate-300 pb-2">
           {([['incoming', 'Incoming'], ['resolved', 'Resolved'], ['outgoing', 'Outgoing']] as Array<[Tab, string]>).map(([key, label]) => (
-            <button key={key} type="button" onClick={() => setTab(key)} className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-black ${tab === key ? 'bg-[#143d5b] text-white' : 'bg-white text-slate-700 hover:bg-slate-100'}`}>{label}{key === 'incoming' && cases.incoming.length ? ` (${cases.incoming.length})` : key === 'outgoing' && cases.outgoing.length ? ` (${cases.outgoing.length})` : ''}</button>
+            <button key={key} type="button" onClick={() => setTab(key)} className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-black ${tab === key ? 'bg-[#143d5b] text-white' : 'bg-white text-slate-700 hover:bg-slate-100'}`}>{label}{key === 'incoming' && incomingArrivalCount ? ` (${incomingArrivalCount})` : key === 'outgoing' && cases.outgoing.length ? ` (${cases.outgoing.length})` : ''}</button>
           ))}
         </div>
 

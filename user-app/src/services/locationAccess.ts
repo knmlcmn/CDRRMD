@@ -1,8 +1,10 @@
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { canReuseWebRescueLocation, type WebLocationFix } from './residentRescuePerformance';
+import { shouldAcceptLiveLocation } from './liveLocationQuality';
 
 export type LiveLocation = WebLocationFix;
+export { shouldAcceptLiveLocation };
 export type LiveLocationSubscription = { remove: () => void };
 
 export type LocationAccessResult =

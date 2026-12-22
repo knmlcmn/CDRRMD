@@ -534,6 +534,7 @@ body {
 .portal-sidebar.is-collapsed .portal-logout-label,
 .portal-sidebar.is-collapsed .portal-jurisdiction-copy { display: none; }
 .portal-sidebar.is-collapsed .portal-nav-item { justify-content: center; padding-inline: 0 !important; }
+.portal-sidebar.is-collapsed .portal-nav-badge { position: absolute; right: 0.1rem; top: 0.1rem; }
 .portal-sidebar.is-collapsed .portal-nav-item:hover { transform: translateY(-1px); }
 .portal-sidebar.is-collapsed .portal-sidebar-logout {
   width: 2.85rem;

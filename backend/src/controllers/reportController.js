@@ -322,19 +322,6 @@ async function createReport(req, res) {
     }
   }
 
-  const userResult = await pool.query(
-    `SELECT id, first_name, last_name, contact_number, email, barangay_name
-     FROM users
-     WHERE id = $1
-     LIMIT 1`,
-    [userId],
-  );
-
-  const user = userResult.rows[0];
-  if (!user) {
-    return res.status(404).json({ message: 'User not found.' });
-  }
-
   const geographicalBypassEnabled = normalizedType === 'rescue'
     && (testModeEnabled === true || testModeBypassServiceArea === true);
   const jurisdiction = resolveRescueJurisdiction(lat, lon, geographicalBypassEnabled);
@@ -345,6 +332,32 @@ async function createReport(req, res) {
     });
   }
   const serviceAreaBarangay = jurisdiction.handlingBarangay;
+  const userResultPromise = pool.query(
+    `SELECT id, first_name, last_name, contact_number, email, barangay_name
+     FROM users
+     WHERE id = $1
+     LIMIT 1`,
+    [userId],
+  );
+  // User profile lookup is independent of route/capacity planning. Overlap it
+  // with OSRM instead of adding another serial database round trip.
+  const plannedEvacuationAreasPromise = normalizedType === 'rescue'
+    ? findAvailableEvacuationAreaCandidates(pool, lat, lon, {
+        preferredAreaId: evacuationAreaId,
+        requirePreferredArea: false,
+        requiredSlots: rescuePartySize,
+        barangayName: serviceAreaBarangay,
+        allowOtherBarangays: true,
+      })
+    : Promise.resolve([]);
+  const [userResult, plannedEvacuationAreas] = await Promise.all([
+    userResultPromise,
+    plannedEvacuationAreasPromise,
+  ]);
+  const user = userResult.rows[0];
+  if (!user) {
+    return res.status(404).json({ message: 'User not found.' });
+  }
   const reportPresentation = buildReportPresentation({
     incidentType: normalizedIncidentType,
     details,
@@ -375,15 +388,6 @@ async function createReport(req, res) {
   // OSRM is deliberately completed before reserving a pooled connection or
   // opening the capacity-serialization transaction. The chosen route remains
   // advisory until it is revalidated under the capacity lock below.
-  const plannedEvacuationAreas = normalizedType === 'rescue'
-    ? await findAvailableEvacuationAreaCandidates(pool, lat, lon, {
-        preferredAreaId: evacuationAreaId,
-        requirePreferredArea: false,
-        requiredSlots: rescuePartySize,
-        barangayName: serviceAreaBarangay,
-        allowOtherBarangays: true,
-      })
-    : [];
   const client = await pool.connect();
 
   try {

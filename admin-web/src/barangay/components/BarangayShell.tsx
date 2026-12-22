@@ -1,10 +1,20 @@
-import { type ReactNode, useState } from 'react';
+import { createContext, type Dispatch, type ReactNode, type SetStateAction, useContext, useState } from 'react';
 import cdrrmdLogo from '../../assets/cdrrmd-logo.png';
 import { LogoutIcon, PortalPageHeading, SidebarCollapseButton, SidebarSectionLabel } from '../../components/PortalShellElements';
 import { d } from '../barangayDesign';
 
 type ActiveView = 'dashboard' | 'monitoring' | 'flood-monitoring' | 'evacuation-center' | 'account' | 'history';
 type NavIconName = 'dashboard' | 'incidents' | 'flood' | 'evacuation' | 'account' | 'history';
+
+type IncomingArrivalsState = {
+  count: number;
+  setCount: Dispatch<SetStateAction<number>>;
+};
+
+const IncomingArrivalsContext = createContext<IncomingArrivalsState>({ count: 0, setCount: () => {} });
+
+export const BarangayIncomingArrivalsProvider = IncomingArrivalsContext.Provider;
+export function useBarangayIncomingArrivals() { return useContext(IncomingArrivalsContext); }
 
 type Props = {
   activeView: ActiveView;
@@ -94,11 +104,12 @@ function NavIcon({ name }: { name: NavIconName }) {
   );
 }
 
-function NavLabel({ icon, label }: { icon: NavIconName; label: string }) {
+function NavLabel({ icon, label, badge = 0 }: { icon: NavIconName; label: string; badge?: number }) {
   return (
     <>
       <NavIcon name={icon} />
       <span>{label}</span>
+      {badge > 0 ? <strong className="portal-nav-badge ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-black leading-5 text-white" aria-label={`${badge} unresolved incoming arrivals`}>{badge}</strong> : null}
     </>
   );
 }
@@ -120,6 +131,7 @@ export default function BarangayShell({
   children,
 }: Props) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('cdrrmd_barangay_sidebar') === 'collapsed');
+  const { count: incomingArrivalCount } = useBarangayIncomingArrivals();
 
   function toggleSidebar() {
     setSidebarCollapsed((current) => {
@@ -180,8 +192,8 @@ export default function BarangayShell({
             <button onClick={onOpenFloodMonitoring} className={itemClass(activeView === 'flood-monitoring')} aria-current={activeView === 'flood-monitoring' ? 'page' : undefined} title="Flood Monitoring">
               <NavLabel icon="flood" label="Flood Monitoring" />
             </button>
-            <button onClick={onOpenEvacuationCenter} className={itemClass(activeView === 'evacuation-center')} aria-current={activeView === 'evacuation-center' ? 'page' : undefined} title="Evacuation Center">
-              <NavLabel icon="evacuation" label="Evacuation Center" />
+            <button onClick={onOpenEvacuationCenter} className={`${itemClass(activeView === 'evacuation-center')} relative`} aria-current={activeView === 'evacuation-center' ? 'page' : undefined} title="Evacuation Center">
+              <NavLabel icon="evacuation" label="Evacuation Center" badge={incomingArrivalCount} />
             </button>
             <SidebarSectionLabel>Records & Personnel</SidebarSectionLabel>
             <button onClick={onOpenAccount} className={itemClass(activeView === 'account')} aria-current={activeView === 'account' ? 'page' : undefined} title="Account">
@@ -265,7 +277,7 @@ export default function BarangayShell({
               activeView === 'evacuation-center' ? d.shell.mobileNavActive : d.shell.mobileNavIdle,
             ].join(' ')}
           >
-            <span className={[d.shell.mobileNavIcon, activeView === 'evacuation-center' ? d.shell.mobileNavIconActive : ''].join(' ')}><NavIcon name="evacuation" /></span>
+            <span className={[d.shell.mobileNavIcon, 'relative', activeView === 'evacuation-center' ? d.shell.mobileNavIconActive : ''].join(' ')}><NavIcon name="evacuation" />{incomingArrivalCount > 0 ? <strong className="absolute -right-2 -top-2 inline-flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[0.6rem] font-black leading-4 text-white" aria-label={`${incomingArrivalCount} unresolved incoming arrivals`}>{incomingArrivalCount}</strong> : null}</span>
             <span className={d.shell.mobileNavLabel}>Evacuation</span>
           </button>
           <button

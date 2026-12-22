@@ -7,6 +7,7 @@ import { API_BASE_URL, api, setAuthToken } from '../services/apiClient';
 import { useRescuerAssignmentPreview } from '../services/rescuerAssignmentPreview';
 import { loadWaterLevelSensors, WATER_LEVEL_POLL_INTERVAL_MS, type WaterLevelSensor } from './services/waterLevelSensors';
 import { liveAlertKey, removeAlertKeysForId } from '../utils/liveAlertKey';
+import { BarangayIncomingArrivalsProvider } from './components/BarangayShell';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
@@ -52,6 +53,7 @@ type Props = {
 export default function BarangayPortal({ token, barangayName, onLogout, onAuthError }: Props) {
   const [view, setView] = useState<View>('dashboard');
   const [pendingRescueRequests, setPendingRescueRequests] = useState<RescueRequestNotice[]>([]);
+  const [incomingArrivalCount, setIncomingArrivalCount] = useState(0);
   const [dismissedRescueIds, setDismissedRescueIds] = useState<Set<string>>(() => new Set());
   const [openedRescueRequestId, setOpenedRescueRequestId] = useState<number | null>(null);
   const [rescueDecisionId, setRescueDecisionId] = useState<number | null>(null);
@@ -79,11 +81,14 @@ export default function BarangayPortal({ token, barangayName, onLogout, onAuthEr
     let stopped = false;
     const checkRescueRequests = async () => {
       try {
-        const { data } = await api.get<RescueRequestNotice[]>('/barangay/reports/mine');
+        const { data } = await api.get<{ reports: RescueRequestNotice[]; incomingArrivalCount: number }>('/barangay/reports/mine', {
+          params: { includeArrivalSummary: 1 },
+        });
         if (stopped) return;
-        const next = (Array.isArray(data) ? data : []).filter((report) =>
+        const next = (Array.isArray(data?.reports) ? data.reports : []).filter((report) =>
           String(report.status || '').toLowerCase() === 'pending'
         );
+        setIncomingArrivalCount(Math.max(0, Number(data?.incomingArrivalCount || 0)));
         setPendingRescueRequests((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
       } catch (error: unknown) {
         if ((error as { response?: { status?: number } })?.response?.status === 401) onAuthError();
@@ -325,6 +330,7 @@ export default function BarangayPortal({ token, barangayName, onLogout, onAuthEr
   const pageProps = { barangayName, onLogout, onAuthError, onOpenDashboard: () => setView('dashboard'), onOpenHistory: () => setView('history') };
 
   return (
+    <BarangayIncomingArrivalsProvider value={{ count: incomingArrivalCount, setCount: setIncomingArrivalCount }}>
     <div className="barangay-font-manrope">
       {rescuePopup || popup}
       {showRescueImage && activeRescueRequest && rescueProofImage ? (
@@ -346,5 +352,6 @@ export default function BarangayPortal({ token, barangayName, onLogout, onAuthEr
         {view === 'history' ? <HistoryPage {...pageProps} onOpenMonitoring={() => setView('monitoring')} onOpenFloodMonitoring={() => setView('flood-monitoring')} onOpenEvacuationCenter={() => setView('evacuation-center')} onOpenAccount={() => setView('account')} /> : null}
       </Suspense>
     </div>
+    </BarangayIncomingArrivalsProvider>
   );
 }

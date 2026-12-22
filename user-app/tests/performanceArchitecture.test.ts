@@ -44,12 +44,35 @@ test('rescuer fullscreen mode excludes embedded and assignment-preview WebViews'
   assert.match(assignmentsSource, /mapFullscreen && areasLoaded && location \? <PlatformMap/);
 });
 
-test('rescue submission revalidates location, barangay, capacity, and road route', () => {
+test('rescue submission refreshes GPS but leaves authoritative route and capacity validation to persistence', () => {
   assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(userLocation\)/);
-  assert.match(rescueSource, /handleSubmitRescue[\s\S]*resolveRoutingBarangay\(authoritativeLocation\)/);
-  assert.match(rescueSource, /loadRescueSubmissionPreflightConcurrently\(/);
-  assert.match(rescueSource, /loadEvacuationAreas\(true, '', undefined, true\)/);
-  assert.match(rescueSource, /fetchRoadRoute\(authoritativeLocation/);
+  const submitSource = rescueSource.slice(rescueSource.indexOf('async function handleSubmitRescue'), rescueSource.indexOf('function showNotice'));
+  assert.doesNotMatch(submitSource, /resolveRoutingBarangay\(authoritativeLocation\)/);
+  assert.doesNotMatch(submitSource, /loadEvacuationAreas\(true, '', undefined, true\)/);
+  assert.doesNotMatch(submitSource, /fetchRoadRoute\(authoritativeLocation/);
+  assert.match(submitSource, /await api\.post\('\/reports'/);
+});
+
+test('rescuer stream rejects stale and materially degraded provider fixes before publishing', () => {
+  const locationSource = readFileSync(`${import.meta.dirname}/../src/services/liveLocationQuality.ts`, 'utf8');
+  assert.match(locationSource, /shouldAcceptLiveLocation/);
+  assert.match(assignmentsSource, /if \(!shouldAcceptLiveLocation\(previous, nextLocation\)\) return/);
+  assert.match(locationSource, /incomingAccuracy > currentAccuracy \+ 20/);
+  assert.match(locationSource, /distanceMeters\(current, incoming\) > uncertaintyMeters/);
+});
+
+test('barangay incoming badge reuses the existing portal poll and the paginated jurisdiction total', () => {
+  const portal = readFileSync(`${import.meta.dirname}/../../admin-web/src/barangay/BarangayPortal.tsx`, 'utf8');
+  const shell = readFileSync(`${import.meta.dirname}/../../admin-web/src/barangay/components/BarangayShell.tsx`, 'utf8');
+  const evacuationPage = readFileSync(`${import.meta.dirname}/../../admin-web/src/barangay/pages/EvacuationCenterPage.tsx`, 'utf8');
+  const controller = readFileSync(`${import.meta.dirname}/../../backend/src/controllers/evacuationCenterController.js`, 'utf8');
+  assert.match(portal, /includeArrivalSummary: 1/);
+  assert.doesNotMatch(shell, /setInterval|startStaggeredPolling/);
+  assert.match(shell, /badge=\{incomingArrivalCount\}/);
+  assert.match(evacuationPage, /path === 'arrival'[\s\S]*current - 1/);
+  assert.match(controller, /countIncomingArrivals/);
+  assert.match(controller, /ea\.barangay_id =/);
+  assert.match(controller, /status IN \('accepted', 'in_progress'\)/);
 });
 
 test('route preview overlaps independent work and only reuses a strict valid fix', () => {

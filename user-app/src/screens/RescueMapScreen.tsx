@@ -21,7 +21,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { api, assignAuthBarangayFromLocation, setApiAuthorizationToken } from '../services/api';
 import { fetchBestRoadRoute, fetchRoadRoute } from '../services/routingService';
 import { rankEligibleEvacuationCenters } from '../services/evacuationSelection';
-import { canReuseRescuePreviewLocation, loadRescueSubmissionPreflightConcurrently, waitForSubmissionFeedbackPaint } from '../services/residentRescuePerformance';
+import { canReuseRescuePreviewLocation, waitForSubmissionFeedbackPaint } from '../services/residentRescuePerformance';
 import { loadSession } from '../services/session';
 import { MAX_MAP_CONTENT_WIDTH, useResponsiveLayout, WEB_DESKTOP_MAP_WIDTH } from '../utils/responsive';
 import { keepIfEqual } from '../utils/stableData';
@@ -2039,89 +2039,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         return;
       }
       const authoritativeLocation = locationResult.location;
-      const [authoritativeBarangay, latestAreas, routeResult, session] = await loadRescueSubmissionPreflightConcurrently(
-        () => resolveRoutingBarangay(authoritativeLocation),
-        () => loadEvacuationAreas(true, '', undefined, true),
-        () => fetchRoadRoute(authoritativeLocation, {
-          latitude: selectedArea.latitude,
-          longitude: selectedArea.longitude,
-        }, true, 3).then((route) => ({ route, error: false as const })).catch(() => ({ route: null, error: true as const })),
-        () => sessionPromise,
-      );
-      if (!authoritativeBarangay) {
-        showNotice('Barangay unavailable', 'Your current barangay could not be verified. Refresh your location and try again.');
-        return;
-      }
+      const session = await sessionPromise;
       submissionLocation = authoritativeLocation;
-      submissionBarangay = authoritativeBarangay;
-
-      const refreshedSelected = latestAreas.find((area) => area.id === selectedArea.id);
-      if (!refreshedSelected) {
-        showNotice(
-          Platform.OS === 'web' ? 'Evacuation center is no longer available' : 'Evacuation center unavailable',
-          Platform.OS === 'web' ? 'Please find another route before sending your rescue request.' : 'The selected evacuation center is no longer available. Recalculate the route before submitting.',
-        );
-        return;
-      }
-
       setUserLocation(authoritativeLocation);
-      setRescueBarangay(authoritativeBarangay);
-
-      const hasLocalCapacity = latestAreas.some((area) =>
-        isInBarangay(area, authoritativeBarangay) && hasCapacityFor(area, peopleCount));
-      if (!isInBarangay(refreshedSelected, authoritativeBarangay) && hasLocalCapacity) {
-        setSelectedAreaId(null);
-        showNotice('Select a local center', `Rescue requests from Barangay ${authoritativeBarangay} must use an evacuation center in the same barangay.`);
-        return;
-      }
-
-      if (!hasCapacityFor(refreshedSelected, peopleCount)) {
-        setRoutingRecommendation(true);
-        try {
-          const plan = await resolveBestRoadPlan(authoritativeLocation, latestAreas, authoritativeBarangay, peopleCount);
-        if (plan) {
-          applyRoadPlan(plan);
-          showNotice(
-            'Area at full capacity',
-            `${refreshedSelected.name} is full. The shortest reachable road route is to ${plan.area.name}.`,
-          );
-        } else {
-          setSelectedAreaId(null);
-          showNotice('No reachable evacuation area', 'No available evacuation center is reachable through the current road network.');
-        }
-        } catch {
-          setSelectedAreaId(null);
-          showNotice('Road routing unavailable', 'Unable to verify another reachable evacuation center right now.');
-        } finally {
-          setRoutingRecommendation(false);
-        }
-        return;
-      }
-
-      let verifiedRoute = routeResult.route;
-      const destinationChanged = refreshedSelected.latitude !== selectedArea.latitude
-        || refreshedSelected.longitude !== selectedArea.longitude;
-      if (destinationChanged) {
-        try {
-          verifiedRoute = await fetchRoadRoute(authoritativeLocation, {
-            latitude: refreshedSelected.latitude,
-            longitude: refreshedSelected.longitude,
-          }, true, 3);
-        } catch {
-          verifiedRoute = null;
-        }
-      }
-      if (!verifiedRoute || (!destinationChanged && routeResult.error)) {
-        showNotice(
-          Platform.OS === 'web' ? 'Route could not be checked' : 'Road routing unavailable',
-          Platform.OS === 'web' ? 'We could not confirm the road route. Find the route again before sending your request.' : 'The selected evacuation route could not be verified. Recalculate the route before submitting.',
-        );
-        return;
-      }
-      setRouteCoordinates(verifiedRoute.routeCoordinates);
-      setRouteDistanceKm(verifiedRoute.distanceKm);
-      setRouteEtaText(formatEtaText(verifiedRoute.etaMinutes));
-      setRouteSource('osrm');
 
       const locationText = `Lat ${authoritativeLocation.latitude.toFixed(6)}, Lng ${authoritativeLocation.longitude.toFixed(6)}`;
       const token = String(session?.token || '').trim();
@@ -2144,8 +2064,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         longitude: authoritativeLocation.longitude,
         locationCapturedAt: authoritativeLocation.capturedAt,
         locationAccuracyMeters: authoritativeLocation.accuracyMeters,
-        evacuationAreaId: refreshedSelected.id,
-        evacuationAreaName: refreshedSelected.name,
+        evacuationAreaId: selectedArea.id,
+        evacuationAreaName: selectedArea.name,
         arePeopleTrapped: true,
         estimatedPeople: peopleCount,
         imageBase64: hasVerifiedAlertProof ? null : proofImageBase64,
@@ -2153,8 +2073,8 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
         fullName,
         contactNumber,
         notes: rescueNotes.trim()
-          ? `${rescueNotes.trim()} | Selected evacuation area: ${refreshedSelected.name}.`
-          : `Selected evacuation area: ${refreshedSelected.name}.`,
+          ? `${rescueNotes.trim()} | Selected evacuation area: ${selectedArea.name}.`
+          : `Selected evacuation area: ${selectedArea.name}.`,
       });
 
       setRequestStarted(false);

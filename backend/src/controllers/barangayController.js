@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const userModel = require('../models/userModel');
 const { httpError } = require('../utils/httpError');
 const { isSupportedBarangay: isSupportedBarangayName } = require('../services/supportedBarangays');
+const { countIncomingArrivals } = require('./evacuationCenterController');
 
 function ensureAdmin(req, res) {
   if (req.user?.role !== 'admin') {
@@ -160,11 +161,16 @@ async function getMyReports(req, res) {
   try {
     // Jurisdiction is fixed from the resident's GPS coordinates at submission.
     // Do not infer it from an evacuation center, text, or a nearby centroid.
-    const rows = await userModel.listReportsByAssignedBarangay(
-      barangayName,
-      String(req.query?.scope || '').toLowerCase() === 'dashboard',
-    );
-    return res.json(rows);
+    const includeArrivalSummary = req.user?.role === 'barangay'
+      && String(req.query?.includeArrivalSummary || '') === '1';
+    const [rows, incomingArrivalCount] = await Promise.all([
+      userModel.listReportsByAssignedBarangay(
+        barangayName,
+        String(req.query?.scope || '').toLowerCase() === 'dashboard',
+      ),
+      includeArrivalSummary ? countIncomingArrivals(barangayName) : Promise.resolve(0),
+    ]);
+    return res.json(includeArrivalSummary ? { reports: rows, incomingArrivalCount } : rows);
   } catch (error) {
     console.error('[getMyReports] Failed for barangay:', barangayName, error);
     return res.status(500).json({ message: 'Failed to load reports. Please try again.' });
