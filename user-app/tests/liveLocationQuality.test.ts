@@ -15,6 +15,7 @@ test('keeps a fresh accurate fix when a nearby network fallback is materially wo
 
 test('accepts improved accuracy and genuine movement outside reported uncertainty', () => {
   assert.equal(shouldAcceptLiveLocation(current, { ...current, accuracyMeters: 4, capturedAt: 105_000 }, 105_000), true);
+  assert.equal(shouldAcceptLiveLocation(current, { ...current, accuracyMeters: 4 }, 105_000), true);
   assert.equal(shouldAcceptLiveLocation(current, {
     latitude: 14.213,
     longitude: 121.165,

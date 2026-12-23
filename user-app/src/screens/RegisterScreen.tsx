@@ -174,6 +174,7 @@ export default function RegisterScreen({ onRegisterSuccess, onShowLogin }: Props
         <ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scroll}
+          contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           bounces={false}

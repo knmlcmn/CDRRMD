@@ -69,7 +69,7 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
   return (
     <AuthShell centerContent title="Welcome back" subtitle="Sign in as a resident or authorized emergency responder.">
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.scrollView} contentContainerStyle={styles.scroll} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.form}>
             <Text style={[styles.sectionLabel, wide && styles.sectionLabelWide]}>Account credentials</Text>
 
@@ -134,10 +134,10 @@ export default function LoginScreen({ onLoginSuccess, onShowRegister, onForgotPa
 }
 
 const styles = StyleSheet.create({
-  keyboard: { flex: 1, minWidth: 0, alignSelf: 'stretch', overflow: 'hidden' },
+  keyboard: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
   scrollView: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
   scroll: { flexGrow: 1, minWidth: 0, alignSelf: 'stretch', paddingBottom: 2 },
-  form: { flex: 1, minWidth: 0, alignSelf: 'stretch', overflow: 'hidden' },
+  form: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
   sectionLabel: { color: authColors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', marginBottom: 10, letterSpacing: 0.25 },
   sectionLabelWide: { fontSize: 17, lineHeight: 22, marginBottom: 23, letterSpacing: -0.1 },
   inputWrap: {

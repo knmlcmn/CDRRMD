@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, {
   ClipPath,
@@ -12,6 +13,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { AppText as Text } from './Typography';
+import { getAuthLayout } from '../utils/authLayout';
 
 export const authColors = {
   navy: '#052f58',
@@ -35,7 +37,7 @@ type AuthShellProps = {
 };
 
 const cityHallAsset = require('../../assets/calamba-city-hall-login.webp');
-const officialSeal = require('../../assets/calamba-official-seal.webp');
+const officialCdrrmdLogo = require('../../assets/cdrrmd-logo-transparent.png');
 const REFERENCE_WIDTH = 1674;
 const REFERENCE_HEIGHT = 941;
 
@@ -133,13 +135,17 @@ function DesktopScene({ width, height }: { width: number; height: number }) {
   );
 }
 
-function MobileScene({ width, height }: { width: number; height: number }) {
-  const brandHeight = 76;
-  const availablePhotoHeight = Math.min(width / (2000 / 1761), height * 0.4);
+function MobileScene({ width, height, compact }: { width: number; height: number; compact: boolean }) {
+  const brandHeight = compact ? 60 : 76;
+  const availablePhotoHeight = Math.min(
+    width / (2000 / 1761),
+    height * (compact ? 0.22 : 0.3),
+    compact ? 190 : 320,
+  );
   const photoWidth = availablePhotoHeight * (2000 / 1761);
   const photoLeft = (width - photoWidth) / 2;
   const photoBottom = brandHeight + availablePhotoHeight;
-  const sceneHeight = photoBottom + 20;
+  const sceneHeight = photoBottom + (compact ? 14 : 20);
   const clipPath = `M${photoLeft} ${brandHeight} H${photoLeft + photoWidth} V${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} ${photoLeft} ${photoBottom - 4} Z`;
   const boundaryPath = `M${photoLeft + photoWidth} ${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} ${photoLeft} ${photoBottom - 4}`;
 
@@ -166,7 +172,7 @@ function MobileScene({ width, height }: { width: number; height: number }) {
           clipPath="url(#mobilePhotoClip)"
         />
       </Svg>
-      <Brand wide={false} />
+      <Brand wide={false} compact={compact} />
     </View>
   );
 }
@@ -186,7 +192,7 @@ function FormContours() {
 
 export function AuthShell({ children, title, subtitle, centerContent = false }: AuthShellProps) {
   const { width, height } = useWindowDimensions();
-  const wide = width >= 900 && width / Math.max(height, 1) >= 1.25;
+  const { wide, compactMobile } = getAuthLayout(width, height);
   const referenceScale = Math.min(width / REFERENCE_WIDTH, height / REFERENCE_HEIGHT);
   const loginWidth = Math.min(735, 735 * referenceScale);
   const loginHeight = Math.min(width < 1100 ? 650 : 568, height - 48);
@@ -195,23 +201,23 @@ export function AuthShell({ children, title, subtitle, centerContent = false }: 
 
   if (!wide) {
     return (
-      <View style={styles.rootMobile}>
-        <MobileScene width={width} height={height} />
-        <View style={styles.mobileFormPane}>
+      <SafeAreaView style={styles.rootMobile} edges={['top', 'bottom', 'left', 'right']}>
+        <MobileScene width={width} height={height} compact={compactMobile} />
+        <View style={[styles.mobileFormPane, compactMobile && styles.mobileFormPaneCompact]}>
           <FormContours />
-          <View style={[styles.formCard, styles.formCardMobile]}>
-            <Heading title={title} subtitle={subtitle} wide={false} />
+          <View style={[styles.formCard, styles.formCardMobile, compactMobile && styles.formCardMobileCompact]}>
+            <Heading title={title} subtitle={subtitle} wide={false} denseMobile={compactMobile} />
             <View style={styles.mobileChildren}>{children}</View>
           </View>
         </View>
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
     <View style={styles.rootWide}>
       <DesktopScene width={width} height={height} />
-      <Brand wide />
+      <Brand wide compact={false} />
       <View style={styles.formPaneWide}>
         <View
           style={[
@@ -228,10 +234,10 @@ export function AuthShell({ children, title, subtitle, centerContent = false }: 
   );
 }
 
-function Brand({ wide }: { wide: boolean }) {
+function Brand({ wide, compact }: { wide: boolean; compact: boolean }) {
   return (
-    <View style={[styles.brandRow, wide ? styles.brandRowWide : styles.brandRowMobile]}>
-      <Image source={officialSeal} resizeMode="contain" style={[styles.seal, wide ? styles.sealWide : styles.sealMobile]} />
+    <View style={[styles.brandRow, wide ? styles.brandRowWide : styles.brandRowMobile, compact && styles.brandRowMobileCompact]}>
+      <Image source={officialCdrrmdLogo} resizeMode="contain" style={[styles.seal, wide ? styles.sealWide : styles.sealMobile, compact && styles.sealMobileCompact]} />
       <View style={[styles.brandDivider, !wide && styles.brandDividerMobile]} />
       <View style={styles.brandCopy}>
         <Text style={[styles.brand, !wide && styles.brandMobile]}>CDRRMD</Text>
@@ -241,19 +247,19 @@ function Brand({ wide }: { wide: boolean }) {
   );
 }
 
-function Heading({ title, subtitle, wide, compact = false }: { title: string; subtitle: string; wide: boolean; compact?: boolean }) {
+function Heading({ title, subtitle, wide, compact = false, denseMobile = false }: { title: string; subtitle: string; wide: boolean; compact?: boolean; denseMobile?: boolean }) {
   return (
-    <View style={[styles.headingArea, wide && styles.headingAreaWide, compact && styles.headingAreaCompact]}>
+    <View style={[styles.headingArea, wide && styles.headingAreaWide, compact && styles.headingAreaCompact, denseMobile && styles.headingAreaDenseMobile]}>
       <View style={styles.formHeading}>
-        <View style={[styles.headingIcon, wide && styles.headingIconWide, compact && styles.headingIconCompact]}>
-          <MaterialCommunityIcons name="shield-check-outline" size={compact ? 30 : wide ? 34 : 25} color={authColors.blue} />
+        <View style={[styles.headingIcon, wide && styles.headingIconWide, compact && styles.headingIconCompact, denseMobile && styles.headingIconDenseMobile]}>
+          <MaterialCommunityIcons name="shield-check-outline" size={denseMobile ? 21 : compact ? 30 : wide ? 34 : 25} color={authColors.blue} />
         </View>
         <View style={styles.headingCopy}>
-          <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, compact && styles.titleCompact]}>{title}</Text>
-          <Text numberOfLines={wide ? undefined : 2} style={[styles.subtitle, wide && styles.subtitleWide, compact && styles.subtitleCompact]}>{subtitle}</Text>
+          <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, compact && styles.titleCompact, denseMobile && styles.titleDenseMobile]}>{title}</Text>
+          <Text numberOfLines={wide ? undefined : 2} style={[styles.subtitle, wide && styles.subtitleWide, compact && styles.subtitleCompact, denseMobile && styles.subtitleDenseMobile]}>{subtitle}</Text>
         </View>
       </View>
-      <View style={[styles.goldRule, compact && styles.goldRuleCompact]} />
+      <View style={[styles.goldRule, compact && styles.goldRuleCompact, denseMobile && styles.goldRuleDenseMobile]} />
     </View>
   );
 }
@@ -263,10 +269,12 @@ const styles = StyleSheet.create({
   brandRow: { position: 'absolute', zIndex: 2, flexDirection: 'row', alignItems: 'center' },
   brandRowWide: { left: '5.9%', top: '4.4%', gap: 20 },
   brandRowMobile: { left: 20, right: 12, top: 17, gap: 12 },
+  brandRowMobileCompact: { left: 14, top: 8, gap: 9 },
   brandCopy: { flexShrink: 1, minWidth: 0 },
   seal: { backgroundColor: 'transparent' },
   sealWide: { width: 92, height: 92 },
   sealMobile: { width: 52, height: 52 },
+  sealMobileCompact: { width: 44, height: 44 },
   brandDivider: { width: 3, height: 76, marginLeft: -3, marginRight: 12, backgroundColor: 'rgba(255,255,255,0.96)' },
   brandDividerMobile: { width: 2, height: 50, marginLeft: -2, marginRight: 0 },
   brand: { color: '#fff', fontSize: 48, lineHeight: 53, fontWeight: '800', letterSpacing: -1.25 },
@@ -280,23 +288,30 @@ const styles = StyleSheet.create({
   headingArea: { marginBottom: 17 },
   headingAreaWide: { marginBottom: 23 },
   headingAreaCompact: { marginBottom: 15 },
+  headingAreaDenseMobile: { marginBottom: 10 },
   formHeading: { flexDirection: 'row', alignItems: 'center', gap: 17 },
   headingIcon: { width: 55, height: 55, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: '#d9effc' },
   headingIconWide: { width: 77, height: 77, borderRadius: 19 },
   headingIconCompact: { width: 66, height: 66, borderRadius: 17 },
+  headingIconDenseMobile: { width: 44, height: 44, borderRadius: 13 },
   headingCopy: { flex: 1, minWidth: 0 },
   title: { color: authColors.ink, fontSize: 25, lineHeight: 30, fontWeight: '800', letterSpacing: -0.65 },
   titleWide: { fontSize: 39, lineHeight: 45, letterSpacing: -1.45 },
   titleCompact: { fontSize: 34, lineHeight: 40, letterSpacing: -1.15 },
+  titleDenseMobile: { fontSize: 21, lineHeight: 25, letterSpacing: -0.45 },
   subtitle: { flexShrink: 1, maxWidth: '100%', color: authColors.muted, marginTop: 2, fontSize: 11, lineHeight: 17 },
   subtitleWide: { marginTop: 2, fontSize: 15, lineHeight: 22 },
   subtitleCompact: { fontSize: 14, lineHeight: 20 },
+  subtitleDenseMobile: { fontSize: 10, lineHeight: 14 },
   goldRule: { height: 4, marginTop: 20, backgroundColor: '#c7a900' },
   goldRuleCompact: { marginTop: 14 },
+  goldRuleDenseMobile: { height: 3, marginTop: 10 },
   childrenWide: { flex: 1, minHeight: 0, alignSelf: 'stretch' },
   loginChildrenWide: { justifyContent: 'flex-start' },
   rootMobile: { flex: 1, minHeight: 0, backgroundColor: authColors.ice },
   mobileFormPane: { flex: 1, minHeight: 0, marginTop: -1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, overflow: 'hidden', backgroundColor: authColors.ice },
+  mobileFormPaneCompact: { paddingHorizontal: 8, paddingTop: 7, paddingBottom: 8 },
   formCardMobile: { flex: 1, width: 'auto', minHeight: 0, alignSelf: 'stretch', borderRadius: 23, paddingHorizontal: 17, paddingTop: 17, paddingBottom: 13 },
+  formCardMobileCompact: { borderRadius: 18, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 9 },
   mobileChildren: { flex: 1, minHeight: 0, alignSelf: 'stretch' },
 });

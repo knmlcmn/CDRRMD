@@ -32,10 +32,14 @@ export function shouldAcceptLiveLocation(
   const currentCapturedAt = Number(current.capturedAt);
   const incomingCapturedAt = Number(incoming.capturedAt);
   if (Number.isFinite(currentCapturedAt) && Number.isFinite(incomingCapturedAt)
-    && incomingCapturedAt <= currentCapturedAt) return false;
+    && incomingCapturedAt < currentCapturedAt) return false;
 
   const currentAccuracy = Number(current.accuracyMeters);
   const incomingAccuracy = Number(incoming.accuracyMeters);
+  if (incomingCapturedAt === currentCapturedAt) {
+    return Number.isFinite(currentAccuracy) && Number.isFinite(incomingAccuracy)
+      && incomingAccuracy < currentAccuracy;
+  }
   if (![currentAccuracy, incomingAccuracy, currentCapturedAt].every(Number.isFinite)
     || currentAccuracy < 0 || incomingAccuracy < 0
     || nowMs - currentCapturedAt > LIVE_FIX_QUALITY_HOLD_MS) return true;
