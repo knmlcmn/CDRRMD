@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, {
@@ -13,7 +13,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { AppText as Text } from './Typography';
-import { getAuthLayout } from '../utils/authLayout';
+import { getAuthLayout, isMobileOrTabletPlatform } from '../utils/authLayout';
 
 export const authColors = {
   navy: '#052f58',
@@ -135,19 +135,19 @@ function DesktopScene({ width, height }: { width: number; height: number }) {
   );
 }
 
-function MobileScene({ width, height, compact }: { width: number; height: number; compact: boolean }) {
+function MobileScene({ width, height, compact, decorativeEdge }: { width: number; height: number; compact: boolean; decorativeEdge: boolean }) {
   const brandHeight = compact ? 60 : 76;
   const availablePhotoHeight = Math.min(
     width / (2000 / 1761),
     height * (compact ? 0.22 : 0.3),
     compact ? 190 : 320,
   );
-  const photoWidth = availablePhotoHeight * (2000 / 1761);
-  const photoLeft = (width - photoWidth) / 2;
   const photoBottom = brandHeight + availablePhotoHeight;
-  const sceneHeight = photoBottom + (compact ? 14 : 20);
-  const clipPath = `M${photoLeft} ${brandHeight} H${photoLeft + photoWidth} V${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} ${photoLeft} ${photoBottom - 4} Z`;
-  const boundaryPath = `M${photoLeft + photoWidth} ${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} ${photoLeft} ${photoBottom - 4}`;
+  const sceneHeight = photoBottom + (decorativeEdge ? (compact ? 14 : 20) : 0);
+  const clipPath = decorativeEdge
+    ? `M0 0 H${width} V${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} 0 ${photoBottom - 4} Z`
+    : `M0 0 H${width} V${photoBottom} H0 Z`;
+  const boundaryPath = `M${width} ${photoBottom - 10} Q${width * 0.72} ${photoBottom + 8} 0 ${photoBottom - 4}`;
 
   return (
     <View style={{ height: sceneHeight }}>
@@ -157,20 +157,29 @@ function MobileScene({ width, height, compact }: { width: number; height: number
             <Stop offset="0" stopColor={authColors.navyDeep} />
             <Stop offset="1" stopColor="#075986" />
           </LinearGradient>
+          <LinearGradient id="mobilePhotoOverlay" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={authColors.navyDeep} stopOpacity="0.5" />
+            <Stop offset="0.5" stopColor={authColors.navyDeep} stopOpacity="0.16" />
+            <Stop offset="1" stopColor={authColors.navyDeep} stopOpacity="0.42" />
+          </LinearGradient>
           <ClipPath id="mobilePhotoClip"><Path d={clipPath} /></ClipPath>
         </Defs>
         <Rect width={width} height={sceneHeight} fill="url(#mobileNavy)" />
-        <Path d={boundaryPath} fill="none" stroke={authColors.navyDeep} strokeWidth="24" />
-        <Path d={boundaryPath} fill="none" stroke={authColors.gold} strokeWidth="12" />
         <SvgImage
           href={cityHallAsset}
-          x={photoLeft}
-          y={brandHeight}
-          width={photoWidth}
-          height={availablePhotoHeight}
-          preserveAspectRatio="xMidYMid meet"
+          x={0}
+          y={0}
+          width={width}
+          height={photoBottom}
+          opacity={0.82}
+          preserveAspectRatio="xMidYMid slice"
           clipPath="url(#mobilePhotoClip)"
         />
+        <Rect width={width} height={photoBottom} fill="url(#mobilePhotoOverlay)" clipPath="url(#mobilePhotoClip)" />
+        {decorativeEdge ? <>
+          <Path d={boundaryPath} fill="none" stroke={authColors.navyDeep} strokeWidth="24" />
+          <Path d={boundaryPath} fill="none" stroke={authColors.gold} strokeWidth="12" />
+        </> : null}
       </Svg>
       <Brand wide={false} compact={compact} />
     </View>
@@ -192,7 +201,13 @@ function FormContours() {
 
 export function AuthShell({ children, title, subtitle, centerContent = false }: AuthShellProps) {
   const { width, height } = useWindowDimensions();
-  const { wide, compactMobile } = getAuthLayout(width, height);
+  const layout = getAuthLayout(width, height);
+  const mobileOrTablet = isMobileOrTabletPlatform(
+    Platform.OS,
+    typeof navigator === 'undefined' ? undefined : navigator,
+  );
+  const wide = layout.wide && !mobileOrTablet;
+  const compactMobile = layout.compactMobile;
   const referenceScale = Math.min(width / REFERENCE_WIDTH, height / REFERENCE_HEIGHT);
   const loginWidth = Math.min(735, 735 * referenceScale);
   const loginHeight = Math.min(width < 1100 ? 650 : 568, height - 48);
@@ -202,7 +217,7 @@ export function AuthShell({ children, title, subtitle, centerContent = false }: 
   if (!wide) {
     return (
       <SafeAreaView style={styles.rootMobile} edges={['top', 'bottom', 'left', 'right']}>
-        <MobileScene width={width} height={height} compact={compactMobile} />
+        <MobileScene width={width} height={height} compact={compactMobile} decorativeEdge={!mobileOrTablet} />
         <View style={[styles.mobileFormPane, compactMobile && styles.mobileFormPaneCompact]}>
           <FormContours />
           <View style={[styles.formCard, styles.formCardMobile, compactMobile && styles.formCardMobileCompact]}>

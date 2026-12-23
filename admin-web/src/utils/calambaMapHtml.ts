@@ -2773,26 +2773,41 @@ export function buildCalambaMapHtml(
       renderRecenterControl();
       renderLegendControl();
       renderLayerPanelControl();
-      map.on('resize', function() {
-        refreshRainCanvasSize();
-        refreshWindCanvasSize();
-      });
-      map.on('moveend', function() {
-        refreshRainCanvasSize();
-        refreshWindCanvasSize();
-      });
-      function syncWeatherCanvasLayout() {
-        map.invalidateSize({ pan: false, animate: false });
-        requestAnimationFrame(function() {
+      var weatherCanvasFrame = null;
+      var layoutResizeTimer = null;
+      var mapResizeObserver = null;
+      function scheduleWeatherCanvasRefresh() {
+        if (weatherCanvasFrame !== null) return;
+        weatherCanvasFrame = requestAnimationFrame(function() {
+          weatherCanvasFrame = null;
           refreshRainCanvasSize();
           refreshWindCanvasSize();
         });
       }
-      window.addEventListener('resize', syncWeatherCanvasLayout);
+      map.on('resize moveend', scheduleWeatherCanvasRefresh);
+      function applySettledMapLayout() {
+        layoutResizeTimer = null;
+        map.invalidateSize({ pan: false, animate: false });
+        scheduleWeatherCanvasRefresh();
+      }
+      function scheduleSettledMapLayout() {
+        if (layoutResizeTimer !== null) clearTimeout(layoutResizeTimer);
+        // The portal sidebar animates its grid track for 180ms. Waiting for a
+        // short quiet period prevents Leaflet and both weather canvases from
+        // redrawing for every intermediate iframe width.
+        layoutResizeTimer = setTimeout(applySettledMapLayout, 48);
+      }
+      window.addEventListener('resize', scheduleSettledMapLayout);
       if (typeof ResizeObserver !== 'undefined') {
-        var mapResizeObserver = new ResizeObserver(syncWeatherCanvasLayout);
+        mapResizeObserver = new ResizeObserver(scheduleSettledMapLayout);
         mapResizeObserver.observe(map.getContainer());
       }
+      window.addEventListener('pagehide', function() {
+        window.removeEventListener('resize', scheduleSettledMapLayout);
+        if (mapResizeObserver) mapResizeObserver.disconnect();
+        if (layoutResizeTimer !== null) clearTimeout(layoutResizeTimer);
+        if (weatherCanvasFrame !== null) cancelAnimationFrame(weatherCanvasFrame);
+      }, { once: true });
 
       function handleMapBridgeMessage(event) {
         var data = event && event.data ? event.data : null;
