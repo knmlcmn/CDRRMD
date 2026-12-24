@@ -182,22 +182,27 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
 
     async function startTracking() {
       try {
-        // The previously reliable Web path requested one current high-accuracy
-        // fix before relying on the continuous provider. Start that proven
-        // acquisition alongside the watcher so coarse first stream events do
-        // not become the only desktop fix, without restoring Web polling or
-        // delaying the first available marker.
-        const initialWebFix = Platform.OS === 'web' ? updateLocation(true) : null;
+        // Keep the proven browser ordering: establish one current high-accuracy
+        // fix before accepting stream events. Running these concurrently lets a
+        // newer coarse watch event make the quality gate reject the better
+        // one-shot fix as stale, leaving same-device portals on different fixes.
+        if (Platform.OS === 'web') {
+          await updateLocation(true);
+          if (!active) return;
+          watcher = await watchLiveLocation(
+            (nextLocation) => { void publishLocation(nextLocation); },
+            (message) => { if (active) setLocationError(message); },
+          );
+          return;
+        }
+
+        // Native keeps the existing navigation-grade stream and fallback.
         watcher = await watchLiveLocation(
           (nextLocation) => { void publishLocation(nextLocation); },
           (message) => { if (active) setLocationError(message); },
           true,
         );
-        if (initialWebFix) await initialWebFix;
-        // Start the navigation-grade stream without waiting behind a separate
-        // one-shot fix. Fall back only if the OS cannot create a watcher; this
-        // does not add another polling loop.
-        if (active && !watcher && !initialWebFix) await updateLocation(false);
+        if (active && !watcher) await updateLocation(false);
       } catch (caught) {
         if (active && !locationRef.current) handleApiError(caught, 'Unable to start live responder location tracking.');
       }
