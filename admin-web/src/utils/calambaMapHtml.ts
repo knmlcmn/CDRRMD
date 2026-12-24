@@ -2435,6 +2435,21 @@ export function buildCalambaMapHtml(
         return payload.incidentLocation ? bearingBetween(current, payload.incidentLocation) : null;
       }
 
+      function fitEvacuationRouteOverview() {
+        var navigatingToEvacuation = Boolean(
+          payload.pickedUp
+          || payload.routingToEvacuation
+          || (payload.mapBehavior && (payload.mapBehavior.pickedUp || payload.mapBehavior.routingToEvacuation))
+        );
+        if (!navigatingToEvacuation) return false;
+        var routeBounds = (Array.isArray(payload.routeCoordinates) ? payload.routeCoordinates : [])
+          .map(function(point) { return [Number(point && point.latitude), Number(point && point.longitude)]; })
+          .filter(function(point) { return Number.isFinite(point[0]) && Number.isFinite(point[1]) && inCalamba(point[0], point[1]); });
+        if (routeBounds.length < 2) return false;
+        map.fitBounds(L.latLngBounds(routeBounds), { animate: true, maxZoom: 16, padding: [36, 36] });
+        return true;
+      }
+
       function faceNavigationForward() {
         if (!mapBehavior.headingUpOnRecenter || typeof map.setHeading !== 'function') return;
         var heading = navigationHeading();
@@ -2827,6 +2842,10 @@ export function buildCalambaMapHtml(
           var nextSelectedResponderId = data.selectedResponderId || null;
           var nextPickedUp = Boolean(data.pickedUp);
           var nextRoutingToEvacuation = Boolean(data.routingToEvacuation);
+          var previousRoutePointCount = Array.isArray(payload.routeCoordinates) ? payload.routeCoordinates.length : 0;
+          var nextRouteCoordinates = Array.isArray(data.routeCoordinates) ? data.routeCoordinates : [];
+          var evacuationRouteBecameAvailable = (nextPickedUp || nextRoutingToEvacuation)
+            && previousRoutePointCount < 2 && nextRouteCoordinates.length > 1;
           var incidentsChanged = JSON.stringify(nextIncidentPoints) !== JSON.stringify(payload.incidentPoints || [])
             || nextSelectedReportCode !== payload.selectedReportCode
             || nextPickedUp !== Boolean(payload.pickedUp)
@@ -2834,7 +2853,7 @@ export function buildCalambaMapHtml(
           var respondersChanged = JSON.stringify(nextResponderPoints) !== JSON.stringify(payload.responderPoints || [])
             || nextSelectedResponderId !== payload.selectedResponderId;
           payload.responderLocation = data.responderLocation || null;
-          payload.routeCoordinates = Array.isArray(data.routeCoordinates) ? data.routeCoordinates : [];
+          payload.routeCoordinates = nextRouteCoordinates;
           payload.incidentLocation = data.incidentLocation || null;
           payload.selectedReportCode = nextSelectedReportCode;
           payload.incidentPoints = nextIncidentPoints;
@@ -2856,7 +2875,9 @@ export function buildCalambaMapHtml(
           setLayerVisible(responderFleetLayer, !focusModeActive && Boolean(visibility.responderRoute));
           setLayerVisible(responderRouteLayer, !focusModeActive && Boolean(visibility.responderRoute));
           var recenterRequestId = Number(data.recenterRequestId) || 0;
-          if (data.recenter === true || (recenterRequestId && recenterRequestId !== lastRecenterRequestId)) {
+          if (evacuationRouteBecameAvailable && fitEvacuationRouteOverview()) {
+            if (recenterRequestId) lastRecenterRequestId = recenterRequestId;
+          } else if (data.recenter === true || (recenterRequestId && recenterRequestId !== lastRecenterRequestId)) {
             lastRecenterRequestId = recenterRequestId;
             focusActiveRescue();
           }
@@ -2890,7 +2911,7 @@ export function buildCalambaMapHtml(
       if (isScalarWeatherVisible() || Boolean(visibility.windOverlay)) {
         map.setView(calambaCenter, 12, { animate: false });
       } else if (payload.mapBehavior && (payload.mapBehavior.focusOnIncident || payload.mapBehavior.focusOnResponder)) {
-        focusActiveRescue();
+        if (!fitEvacuationRouteOverview()) focusActiveRescue();
       }
       emitMapLifecycle('leaflet-ready');
 

@@ -1450,6 +1450,16 @@ export function buildCalambaMapHtml(
       map.on('resize', refreshRainCanvasSize);
       map.on('moveend', refreshRainCanvasSize);
 
+      function fitEvacuationRouteOverview() {
+        if (!payload.pickedUp && !payload.routingToEvacuation) return false;
+        var routeBounds = (Array.isArray(payload.routeCoordinates) ? payload.routeCoordinates : [])
+          .map(function(point) { return [Number(point && point.latitude), Number(point && point.longitude)]; })
+          .filter(function(point) { return Number.isFinite(point[0]) && Number.isFinite(point[1]) && inCalamba(point[0], point[1]); });
+        if (routeBounds.length < 2) return false;
+        map.fitBounds(L.latLngBounds(routeBounds), { animate: true, maxZoom: 15, padding: [30, 30] });
+        return true;
+      }
+
       window.addEventListener('message', function(event) {
         var data = event && event.data ? event.data : null;
         if (typeof data === 'string') {
@@ -1464,23 +1474,30 @@ export function buildCalambaMapHtml(
         }
 
         if (data.type === 'rescue-map-update') {
+          var nextPickedUp = Boolean(data.pickedUp);
+          var nextRoutingToEvacuation = Boolean(data.routingToEvacuation);
+          var previousRoutePointCount = Array.isArray(payload.routeCoordinates) ? payload.routeCoordinates.length : 0;
+          var nextRouteCoordinates = Array.isArray(data.routeCoordinates) ? data.routeCoordinates : [];
+          var evacuationRouteBecameAvailable = (nextPickedUp || nextRoutingToEvacuation)
+            && previousRoutePointCount < 2 && nextRouteCoordinates.length > 1;
           payload.areas = Array.isArray(data.areas) ? data.areas : payload.areas;
           if (Object.prototype.hasOwnProperty.call(data, 'designatedEvacuationAreaId')) {
             payload.designatedEvacuationAreaId = data.designatedEvacuationAreaId;
           }
           payload.responderLocation = data.responderLocation || null;
-          payload.routeCoordinates = Array.isArray(data.routeCoordinates) ? data.routeCoordinates : [];
+          payload.routeCoordinates = nextRouteCoordinates;
           payload.incidentLocation = data.incidentLocation || null;
           payload.selectedReportCode = data.selectedReportCode || null;
           payload.responderLabel = data.responderLabel || payload.responderLabel;
-          payload.pickedUp = Boolean(data.pickedUp);
-          payload.routingToEvacuation = Boolean(data.routingToEvacuation);
+          payload.pickedUp = nextPickedUp;
+          payload.routingToEvacuation = nextRoutingToEvacuation;
           payload.responderKind = data.responderKind || payload.responderKind;
           payload.userLocation = data.userLocation || null;
           var revealDesignatedArea = payload.designatedEvacuationAreaId != null
             && String(payload.designatedEvacuationAreaId) !== visibleDesignatedAreaId;
           renderEvacuationAreas(false, revealDesignatedArea);
           renderRescueRoute(false);
+          if (evacuationRouteBecameAvailable) fitEvacuationRouteOverview();
           var recenterRequestId = Number(data.recenterUserRequestId) || 0;
           if (recenterRequestId && recenterRequestId !== lastUserRecenterRequestId && payload.userLocation) {
             var userLatitude = Number(payload.userLocation.latitude);

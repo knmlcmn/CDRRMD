@@ -33,6 +33,8 @@ test('persisted route phase selects the evacuation center and changes the OSRM r
   assert.match(residentStatus, /fetchRoadRoute\([\s\S]*responderPoint,[\s\S]*routeDestination/);
   assert.match(residentStatus, /incidentLocation: routingToEvacuation \? null : incidentLocation/);
   assert.match(canonicalResponderMap, /selectedRouteIsEvacuation[\s\S]*payload\.routingToEvacuation[\s\S]*point\.reportCode === payload\.selectedReportCode/);
+  assert.match(canonicalResponderMap, /evacuationRouteBecameAvailable[\s\S]*fitEvacuationRouteOverview\(\)/);
+  assert.match(trackerMapRuntime, /evacuationRouteBecameAvailable[\s\S]*fitEvacuationRouteOverview\(\)/);
   assert.match(trackerMapRuntime, /!payload\.pickedUp && !payload\.routingToEvacuation && payload\.userLocation/);
   assert.match(residentStatus, /report\.rescuer_name/);
 });
