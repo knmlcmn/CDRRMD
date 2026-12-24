@@ -1,4 +1,4 @@
-import { createContext, type Dispatch, type ReactNode, type SetStateAction, useContext, useState } from 'react';
+import { createContext, type Dispatch, type ReactNode, type RefObject, type SetStateAction, useContext, useRef, useState } from 'react';
 import cdrrmdLogo from '../../assets/cdrrmd-logo.png';
 import { LogoutIcon, PortalPageHeading, SidebarCollapseButton, SidebarSectionLabel } from '../../components/PortalShellElements';
 import { d } from '../barangayDesign';
@@ -114,6 +114,33 @@ function NavLabel({ icon, label, badge = 0 }: { icon: NavIconName; label: string
   );
 }
 
+function BarangaySidebarCollapseButton({
+  initialCollapsed,
+  layoutRef,
+  sidebarRef,
+}: {
+  initialCollapsed: boolean;
+  layoutRef: RefObject<HTMLDivElement | null>;
+  sidebarRef: RefObject<HTMLElement | null>;
+}) {
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const collapsedRef = useRef(initialCollapsed);
+
+  function toggle() {
+    const next = !collapsedRef.current;
+    collapsedRef.current = next;
+    // Keep the expensive page subtree outside this state update. The grid and
+    // sidebar classes can be switched atomically without remounting the map or
+    // reconciling Dashboard/Monitoring content.
+    layoutRef.current?.classList.toggle('portal-shell-collapsed', next);
+    sidebarRef.current?.classList.toggle('is-collapsed', next);
+    localStorage.setItem('cdrrmd_barangay_sidebar', next ? 'collapsed' : 'expanded');
+    setCollapsed(next);
+  }
+
+  return <SidebarCollapseButton collapsed={collapsed} onToggle={toggle} />;
+}
+
 export default function BarangayShell({
   activeView,
   title,
@@ -130,20 +157,14 @@ export default function BarangayShell({
   actions,
   children,
 }: Props) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('cdrrmd_barangay_sidebar') === 'collapsed');
+  const initialSidebarCollapsed = useRef(localStorage.getItem('cdrrmd_barangay_sidebar') === 'collapsed').current;
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
   const { count: incomingArrivalCount } = useBarangayIncomingArrivals();
-
-  function toggleSidebar() {
-    setSidebarCollapsed((current) => {
-      const next = !current;
-      localStorage.setItem('cdrrmd_barangay_sidebar', next ? 'collapsed' : 'expanded');
-      return next;
-    });
-  }
 
   return (
     <div className={d.shell.root}>
-      <div className={`${d.shell.layout} ${sidebarCollapsed ? 'portal-shell-collapsed' : ''}`}>
+      <div ref={layoutRef} className={`${d.shell.layout} ${initialSidebarCollapsed ? 'portal-shell-collapsed' : ''}`}>
         {/* Mobile top bar */}
         <div className={d.shell.mobileTop}>
           <div className={d.shell.mobileTopInner}>
@@ -161,7 +182,7 @@ export default function BarangayShell({
         </div>
 
         {/* Desktop sidebar */}
-        <aside className={`${d.shell.aside} ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
+        <aside ref={sidebarRef} className={`${d.shell.aside} ${initialSidebarCollapsed ? 'is-collapsed' : ''}`}>
           <div className={d.shell.logoWrap}>
             <img src={cdrrmdLogo} alt="CDRRMD logo" className={d.shell.logo} />
             <div className="portal-brand-copy">
@@ -204,7 +225,7 @@ export default function BarangayShell({
             </button>
           </nav>
 
-          <SidebarCollapseButton collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
+          <BarangaySidebarCollapseButton initialCollapsed={initialSidebarCollapsed} layoutRef={layoutRef} sidebarRef={sidebarRef} />
           <button onClick={onLogout} className={d.shell.logout} aria-label="Log out" title="Log out">
             <LogoutIcon />
             <span className="portal-logout-label">Logout</span>

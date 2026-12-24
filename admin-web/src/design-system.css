@@ -522,6 +522,12 @@ body {
 }
 
 @media (min-width: 1024px) {
+  /* Barangay Dashboard and Monitoring contain larger live operational trees.
+     Animating their grid track forced every descendant and iframe viewport
+     through a full layout on each animation frame. Switch the final track
+     atomically; lightweight sidebar controls still retain their own hover and
+     color transitions. */
+  .barangay-desktop-scale .portal-shell-layout { transition: none; }
   .barangay-desktop-scale .portal-shell-layout.portal-shell-collapsed { grid-template-columns: 5.25rem minmax(0,1fr) !important; }
   .barangay-desktop-scale .portal-sidebar.is-collapsed { padding-inline: 0.65rem !important; }
 }

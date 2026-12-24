@@ -13,10 +13,11 @@ test('portal sidebar keeps map documents mounted and data subscriptions independ
     readFile(`${root}/barangay/pages/MonitoringPage.tsx`, 'utf8'),
   ]);
 
-  for (const shell of [adminShell, barangayShell]) {
-    assert.match(shell, /setSidebarCollapsed/);
-    assert.doesNotMatch(shell, /location\.reload|window\.location/);
-  }
+  assert.match(adminShell, /setSidebarCollapsed/);
+  assert.match(barangayShell, /BarangaySidebarCollapseButton/);
+  assert.match(barangayShell, /classList\.toggle\('portal-shell-collapsed', next\)/);
+  assert.match(barangayShell, /classList\.toggle\('is-collapsed', next\)/);
+  for (const shell of [adminShell, barangayShell]) assert.doesNotMatch(shell, /location\.reload|window\.location/);
   for (const page of [adminDashboard, adminMonitoring, barangayDashboard, barangayMonitoring]) {
     assert.match(page, /useMemo\(/);
     assert.match(page, /buildCalambaMapHtml/);
@@ -34,4 +35,10 @@ test('Leaflet resize work is trailing-edge coalesced and cleaned up', async () =
   assert.match(mapRuntime, /map\.on\('resize moveend', scheduleWeatherCanvasRefresh\)/);
   assert.match(mapRuntime, /mapResizeObserver\.disconnect\(\)/);
   assert.doesNotMatch(mapRuntime, /new ResizeObserver\(syncWeatherCanvasLayout\)/);
+});
+
+test('Barangay uses an atomic grid update while Admin retains its proven transition', async () => {
+  const css = await readFile(`${import.meta.dirname}/../../admin-web/src/design-system.css`, 'utf8');
+  assert.match(css, /\.portal-shell-layout \{\s*transition: grid-template-columns/);
+  assert.match(css, /\.barangay-desktop-scale \.portal-shell-layout \{ transition: none; \}/);
 });
