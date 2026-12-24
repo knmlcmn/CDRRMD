@@ -42,3 +42,21 @@ test('Barangay uses an atomic grid update while Admin retains its proven transit
   assert.match(css, /\.portal-shell-layout \{\s*transition: grid-template-columns/);
   assert.match(css, /\.barangay-desktop-scale \.portal-shell-layout \{ transition: none; \}/);
 });
+
+test('shared logout confirmation isolates portal state and guards duplicate logout', async () => {
+  const root = `${import.meta.dirname}/../../admin-web/src`;
+  const [dialog, adminShell, barangayShell] = await Promise.all([
+    readFile(`${root}/components/LogoutConfirmationButton.tsx`, 'utf8'),
+    readFile(`${root}/components/AdminShell.tsx`, 'utf8'),
+    readFile(`${root}/barangay/components/BarangayShell.tsx`, 'utf8'),
+  ]);
+  assert.match(dialog, /Confirm Logout/);
+  assert.match(dialog, /Are you sure you want to log out of your account\?/);
+  assert.match(dialog, /Yes, Logout/);
+  assert.match(dialog, /event\.key === 'Escape'/);
+  assert.match(dialog, /if \(confirmingRef\.current\) return/);
+  assert.match(dialog, /createPortal\(/);
+  for (const shell of [adminShell, barangayShell]) {
+    assert.equal((shell.match(/<LogoutConfirmationButton/g) || []).length, 2);
+  }
+});

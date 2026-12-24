@@ -1,5 +1,6 @@
 import { createContext, type Dispatch, type ReactNode, type RefObject, type SetStateAction, useContext, useRef, useState } from 'react';
 import cdrrmdLogo from '../../assets/cdrrmd-logo.png';
+import LogoutConfirmationButton from '../../components/LogoutConfirmationButton';
 import { LogoutIcon, PortalPageHeading, SidebarCollapseButton, SidebarSectionLabel } from '../../components/PortalShellElements';
 import { d } from '../barangayDesign';
 
@@ -157,7 +158,7 @@ export default function BarangayShell({
   actions,
   children,
 }: Props) {
-  const initialSidebarCollapsed = useRef(localStorage.getItem('cdrrmd_barangay_sidebar') === 'collapsed').current;
+  const [initialSidebarCollapsed] = useState(() => localStorage.getItem('cdrrmd_barangay_sidebar') === 'collapsed');
   const layoutRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const { count: incomingArrivalCount } = useBarangayIncomingArrivals();
@@ -177,7 +178,7 @@ export default function BarangayShell({
                 </p>
               </div>
             </div>
-            <button onClick={onLogout} className={d.shell.mobileLogout}>Logout</button>
+            <LogoutConfirmationButton onLogout={onLogout} className={d.shell.mobileLogout}>Logout</LogoutConfirmationButton>
           </div>
         </div>
 
@@ -226,10 +227,10 @@ export default function BarangayShell({
           </nav>
 
           <BarangaySidebarCollapseButton initialCollapsed={initialSidebarCollapsed} layoutRef={layoutRef} sidebarRef={sidebarRef} />
-          <button onClick={onLogout} className={d.shell.logout} aria-label="Log out" title="Log out">
+          <LogoutConfirmationButton onLogout={onLogout} className={d.shell.logout} aria-label="Log out" title="Log out">
             <LogoutIcon />
             <span className="portal-logout-label">Logout</span>
-          </button>
+          </LogoutConfirmationButton>
         </aside>
 
         {/* Main */}

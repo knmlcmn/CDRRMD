@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import cdrrmdLogo from '../assets/cdrrmd-logo.png';
 import { d } from '../adminDesign';
+import LogoutConfirmationButton from './LogoutConfirmationButton';
 import { LogoutIcon, PortalPageHeading, SidebarCollapseButton, SidebarSectionLabel } from './PortalShellElements';
 
 type ActiveView = 'dashboard' | 'admin' | 'users' | 'barangay' | 'rescuers' | 'monitoring' | 'flood-monitoring' | 'evacuation' | 'post-updates' | 'history';
@@ -136,7 +137,7 @@ export default function AdminShell({
                 <p className={d.shell.mobilePortalLabel}>Admin Portal</p>
               </div>
             </div>
-            <button onClick={onLogout} className={d.shell.mobileLogout}>Logout</button>
+            <LogoutConfirmationButton onLogout={onLogout} className={d.shell.mobileLogout}>Logout</LogoutConfirmationButton>
           </div>
         </div>
 
@@ -176,15 +177,15 @@ export default function AdminShell({
           </nav>
 
           <SidebarCollapseButton collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
-          <button
-            onClick={onLogout}
+          <LogoutConfirmationButton
+            onLogout={onLogout}
             className={d.shell.logout}
             aria-label="Log out"
             title="Log out"
           >
             <LogoutIcon />
             <span className="portal-logout-label">Logout</span>
-          </button>
+          </LogoutConfirmationButton>
         </aside>
 
         <main

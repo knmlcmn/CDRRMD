@@ -45,6 +45,14 @@ function DesktopScene({ width, height }: { width: number; height: number }) {
   const sx = width / REFERENCE_WIDTH;
   const sy = height / REFERENCE_HEIGHT;
   const referenceTransform = `scale(${sx} ${sy})`;
+  const curveScale = Math.min(sx, sy);
+  const desktopCurvePath = [
+    `M ${974 * sx} ${-34 * sy}`,
+    `C ${887 * sx} ${62 * sy} ${843 * sx} ${151 * sy} ${821 * sx} ${258 * sy}`,
+    `C ${796 * sx} ${380 * sy} ${822 * sx} ${514 * sy} ${788 * sx} ${651 * sy}`,
+    `C ${755 * sx} ${784 * sy} ${684 * sx} ${910 * sy} ${586 * sx} ${922 * sy}`,
+    `C ${470 * sx} ${936 * sy} ${186 * sx} ${874 * sy} ${-30 * sx} ${826 * sy}`,
+  ].join(' ');
   const photoLeft = -75 * sx;
   const photoTop = 95 * sy;
   const photoWidth = 960 * sx;
@@ -119,16 +127,16 @@ function DesktopScene({ width, height }: { width: number; height: number }) {
         clipPath="url(#desktopPhotoClip)"
       />
 
-      <G transform={referenceTransform} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <G fill="none" strokeLinecap="round" strokeLinejoin="round" shapeRendering="geometricPrecision">
         <Path
-          d="M970 -24 C887 68 840 154 823 257 C803 378 823 506 790 650 C760 778 694 875 586 922 C390 934 179 858 -24 826"
+          d={desktopCurvePath}
           stroke={authColors.navyDeep}
-          strokeWidth="48"
+          strokeWidth={48 * curveScale}
         />
         <Path
-          d="M970 -24 C887 68 840 154 823 257 C803 378 823 506 790 650 C760 778 694 875 586 922 C390 934 179 858 -24 826"
+          d={desktopCurvePath}
           stroke={authColors.gold}
-          strokeWidth="26"
+          strokeWidth={26 * curveScale}
         />
       </G>
     </Svg>

@@ -49,6 +49,9 @@ test('shared auth screens use the official logo, safe areas, scrolling, and keyb
   assert.match(shell, /preserveAspectRatio="xMidYMid slice"/);
   assert.match(shell, /mobilePhotoOverlay/);
   assert.match(shell, /opacity=\{0\.82\}/);
+  assert.match(shell, /shapeRendering="geometricPrecision"/);
+  assert.match(shell, /strokeWidth=\{48 \* curveScale\}/);
+  assert.match(shell, /strokeWidth=\{26 \* curveScale\}/);
   assert.match(shell, /decorativeEdge=\{!mobileOrTablet\}/);
   assert.match(shell, /sceneHeight = photoBottom \+ \(decorativeEdge/);
   assert.doesNotMatch(shell, /const photoLeft = \(width - photoWidth\) \/ 2/);
