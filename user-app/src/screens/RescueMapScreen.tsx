@@ -1659,7 +1659,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     }
     const areasMarker = beginPerformanceStage('center-api-authoritative');
     const areasPromise = loadEvacuationAreas(false, '', controller.signal, true);
-    const locationPromise = canReuseRescuePreviewLocation(userLocation)
+    const locationPromise = Platform.OS !== 'web' && canReuseRescuePreviewLocation(userLocation)
       ? Promise.resolve({ ok: true as const, location: userLocation })
       : requireEmergencyRoutingLocation();
 
@@ -2033,7 +2033,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
     try {
       const sessionPromise = loadSession();
       await waitForSubmissionFeedbackPaint();
-      const locationResult = await requireEmergencyRoutingLocation(userLocation);
+      const locationResult = await requireEmergencyRoutingLocation();
       if (!locationResult.ok) {
         showNotice('Location unavailable', locationResult.message);
         return;

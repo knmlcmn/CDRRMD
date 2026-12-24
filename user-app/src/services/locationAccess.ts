@@ -1,10 +1,8 @@
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
-import { canReuseWebRescueLocation, type WebLocationFix } from './residentRescuePerformance';
-import { shouldAcceptLiveLocation } from './liveLocationQuality';
+import type { WebLocationFix } from './residentRescuePerformance';
 
 export type LiveLocation = WebLocationFix;
-export { shouldAcceptLiveLocation };
 export type LiveLocationSubscription = { remove: () => void };
 
 export type LocationAccessResult =
@@ -137,9 +135,8 @@ export async function requireLiveLocation(requestPermission: boolean): Promise<L
  * preliminary screen position this asks Android for a current fix, then only
  * accepts a very recent accurate cached fix if the provider temporarily fails.
  */
-export async function requireEmergencyRoutingLocation(recentLocation?: LiveLocation | null): Promise<LocationAccessResult> {
+export async function requireEmergencyRoutingLocation(): Promise<LocationAccessResult> {
   if (Platform.OS === 'web') {
-    if (canReuseWebRescueLocation(recentLocation)) return { ok: true, location: recentLocation! };
     return requestWebLocation();
   }
   try {

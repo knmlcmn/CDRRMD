@@ -45,7 +45,7 @@ test('rescuer fullscreen mode excludes embedded and assignment-preview WebViews'
 });
 
 test('rescue submission refreshes GPS but leaves authoritative route and capacity validation to persistence', () => {
-  assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(userLocation\)/);
+  assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(\)/);
   const submitSource = rescueSource.slice(rescueSource.indexOf('async function handleSubmitRescue'), rescueSource.indexOf('function showNotice'));
   assert.doesNotMatch(submitSource, /resolveRoutingBarangay\(authoritativeLocation\)/);
   assert.doesNotMatch(submitSource, /loadEvacuationAreas\(true, '', undefined, true\)/);
@@ -53,12 +53,9 @@ test('rescue submission refreshes GPS but leaves authoritative route and capacit
   assert.match(submitSource, /await api\.post\('\/reports'/);
 });
 
-test('rescuer stream rejects stale and materially degraded provider fixes before publishing', () => {
-  const locationSource = readFileSync(`${import.meta.dirname}/../src/services/liveLocationQuality.ts`, 'utf8');
-  assert.match(locationSource, /shouldAcceptLiveLocation/);
-  assert.match(assignmentsSource, /if \(!shouldAcceptLiveLocation\(previous, nextLocation\)\) return/);
-  assert.match(locationSource, /incomingAccuracy > currentAccuracy \+ 20/);
-  assert.match(locationSource, /distanceMeters\(current, incoming\) > uncertaintyMeters/);
+test('rescuer publishes genuine provider observations and leaves freshness and accuracy safety to the backend', () => {
+  assert.doesNotMatch(assignmentsSource, /shouldAcceptLiveLocation/);
+  assert.match(assignmentsSource, /locationRef\.current = nextLocation;[\s\S]*pendingLocation = nextLocation/);
 });
 
 test('barangay incoming badge reuses the existing portal poll and the paginated jurisdiction total', () => {
@@ -75,8 +72,9 @@ test('barangay incoming badge reuses the existing portal poll and the paginated 
   assert.match(controller, /status IN \('accepted', 'in_progress'\)/);
 });
 
-test('route preview overlaps independent work and only reuses a strict valid fix', () => {
-  assert.match(rescueSource, /const areasPromise = loadEvacuationAreas\(false, '', controller\.signal, true\);[\s\S]*const locationPromise = canReuseRescuePreviewLocation\(userLocation\)/);
+test('route preview overlaps independent work but Web requests a current authoritative fix', () => {
+  assert.match(rescueSource, /const areasPromise = loadEvacuationAreas\(false, '', controller\.signal, true\);[\s\S]*const locationPromise = Platform\.OS !== 'web' && canReuseRescuePreviewLocation\(userLocation\)/);
+  assert.match(rescueSource, /handleSubmitRescue[\s\S]*requireEmergencyRoutingLocation\(\)/);
   assert.match(rescueSource, /Promise\.all\(\[[\s\S]*resolveRoutingBarangay\(authoritativeLocation\),[\s\S]*areasPromise/);
   assert.match(rescueSource, /Preliminary center — verifying live capacity and road access/);
 });

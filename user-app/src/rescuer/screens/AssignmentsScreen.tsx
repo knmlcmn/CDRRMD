@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText as Text } from '../../components/Typography';
 import PlatformMap from '../../components/PlatformMap';
 import { api } from '../../services/api';
-import { requireLiveLocation, shouldAcceptLiveLocation, watchLiveLocation, type LiveLocation, type LiveLocationSubscription } from '../../services/locationAccess';
+import { requireLiveLocation, watchLiveLocation, type LiveLocation, type LiveLocationSubscription } from '../../services/locationAccess';
 import { fetchRoadRoute } from '../../services/routingService';
 import { shouldRefreshRoute, type PreviousRouteRefresh } from '../../services/routeRefreshPolicy';
 import type { EvacuationAreaItem } from '../../types';
@@ -114,7 +114,6 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     async function publishLocation(nextLocation: LiveLocation) {
       if (!active) return;
       const previous = locationRef.current;
-      if (!shouldAcceptLiveLocation(previous, nextLocation)) return;
       locationRef.current = nextLocation;
       if (!previous || previous.latitude !== nextLocation.latitude || previous.longitude !== nextLocation.longitude) {
         setLocation(nextLocation);
