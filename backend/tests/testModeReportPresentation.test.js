@@ -2,15 +2,16 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { buildReportPresentation } = require('../src/services/testModeReportPresentation');
 
-test('test-mode rescue presentation is unmistakably labeled for authorized responders', () => {
+test('Test Mode preserves the standard operational report presentation', () => {
   const result = buildReportPresentation({
     incidentType: 'Request Rescue',
     details: 'Selected evacuation area: Test Center.',
     testModeEnabled: true,
   });
-  assert.equal(result.incidentType, '[TEST MODE] Request Rescue');
-  assert.match(result.details, /^\[TEST MODE\] Synthetic workflow test\./);
-  assert.match(result.details, /submitted GPS coordinates/);
+  assert.deepEqual(result, {
+    incidentType: 'Request Rescue',
+    details: 'Selected evacuation area: Test Center.',
+  });
 });
 
 test('normal rescue presentation remains unchanged when Test Mode is off', () => {

@@ -19,6 +19,7 @@ type RouteData = { routeCoordinates: Coordinate[]; distanceKm: number | null; et
 type RouteRequest = { controller: AbortController };
 
 const EMPTY_ROUTE: RouteData = { routeCoordinates: [], distanceKm: null, etaMinutes: null };
+const ARRIVAL_USABLE_ACCURACY_METERS = 50;
 
 function errorMessage(error: any, fallback: string) {
   return error?.response?.data?.message || error?.message || fallback;
@@ -163,7 +164,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       }
     }
 
-    async function updateLocation(requestPermission: boolean) {
+    async function updateLocation(requestPermission: boolean, preserveMoreAccurateCurrent = false) {
       try {
         const result = await requireLiveLocation(requestPermission);
         if (!active) return;
@@ -174,6 +175,16 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
           else await publishLocation(locationRef.current);
           return;
         }
+        if (preserveMoreAccurateCurrent && locationRef.current) {
+          const currentAccuracy = Number(locationRef.current.accuracyMeters);
+          const incomingAccuracy = Number(result.location.accuracyMeters);
+          const replacesUsableWithUnusable = Number.isFinite(currentAccuracy)
+            && currentAccuracy >= 0
+            && currentAccuracy <= ARRIVAL_USABLE_ACCURACY_METERS
+            && Number.isFinite(incomingAccuracy)
+            && incomingAccuracy > ARRIVAL_USABLE_ACCURACY_METERS;
+          if (replacesUsableWithUnusable) return;
+        }
         await publishLocation(result.location);
       } catch (caught) {
         if (active && !locationRef.current) handleApiError(caught, 'Unable to update your live responder location.');
@@ -182,10 +193,8 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
 
     async function startTracking() {
       try {
-        // Keep the proven browser ordering: establish one current high-accuracy
-        // fix before accepting stream events. Running these concurrently lets a
-        // newer coarse watch event make the quality gate reject the better
-        // one-shot fix as stale, leaving same-device portals on different fixes.
+        // Establish the current browser fix before the continuous stream so
+        // two provider requests cannot race during initial map hydration.
         if (Platform.OS === 'web') {
           await updateLocation(true);
           if (!active) return;
@@ -208,7 +217,11 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       }
     }
 
-    requestPostDispatchLocationRef.current = () => updateLocation(false);
+    // The acknowledgment refresh must not replace an arrival-usable watcher
+    // fix with an observation the existing server safety check will reject.
+    // The watcher stays mounted and
+    // every subsequent genuine provider observation keeps its normal path.
+    requestPostDispatchLocationRef.current = () => updateLocation(false, true);
     void startTracking();
     return () => {
       active = false;

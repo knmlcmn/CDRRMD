@@ -372,12 +372,7 @@ function AppContent() {
       await saveSession(ensured.session);
       sessionRef.current = ensured.session;
 
-      if (storedTestMode) {
-        setSession(ensured.session);
-        setLocationGate(null);
-      } else {
-        await activateSession(ensured.session);
-      }
+      await activateSession(ensured.session, undefined, storedTestMode);
 
       if (mounted) setBooting(false);
     }
@@ -402,10 +397,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (!session || session.user.role !== 'user' || testModeEnabled) {
-      if (testModeEnabled) setLocationGate(null);
-      return;
-    }
+    if (!session || session.user.role !== 'user') return;
 
     let mounted = true;
 
@@ -424,7 +416,7 @@ function AppContent() {
         lastLocationRef.current = { location: result.location, checkedAt: Date.now() };
         const barangaySyncDue = Date.now() - lastBarangaySyncRef.current >= 30000;
         if (locationGateRef.current?.activeSession || barangaySyncDue) {
-          await assignLocationToSession(result.location);
+          if (!testModeEnabled) await assignLocationToSession(result.location);
           if (mounted) setLocationGate(null);
         }
       } catch (error: any) {
@@ -479,17 +471,16 @@ function AppContent() {
     setSession(ensured.session);
   }
 
-  async function activateSession(candidate: SessionData, registrationProfile?: AppProfile) {
+  async function activateSession(
+    candidate: SessionData,
+    registrationProfile?: AppProfile,
+    serviceAreaBypassEnabled = testModeEnabled,
+  ) {
     setLocationChecking(true);
     let ensured = await ensureAccountForSession(candidate);
     await saveSession(ensured.session);
     sessionRef.current = ensured.session;
     setSession(ensured.session);
-    if (testModeEnabled) {
-      setLocationGate(null);
-      setLocationChecking(false);
-      return true;
-    }
     setLocationGate({
       message: 'Location access is required. Turn on your live location to continue.',
       activeSession: false,
@@ -512,6 +503,17 @@ function AppContent() {
       }
       if (registrationProfile) {
         await patchAccountProfile(ensured.account.appUserId, registrationProfile);
+      }
+
+      // Test Mode changes jurisdiction only. A genuine device observation and
+      // normal location permission remain mandatory, but an outside-area
+      // resident must not be assigned through the six-barangay endpoint.
+      if (serviceAreaBypassEnabled) {
+        await saveSession(ensured.session);
+        sessionRef.current = ensured.session;
+        setSession(ensured.session);
+        setLocationGate(null);
+        return true;
       }
 
       const response = await assignAuthBarangayFromLocation(
@@ -591,12 +593,8 @@ function AppContent() {
     const nextEnabled = !testModeEnabled;
     await saveTestMode(nextEnabled);
     setTestModeEnabled(nextEnabled);
-    if (nextEnabled) {
-      setLocationGate(null);
-      return;
-    }
     if (sessionRef.current) {
-      await handleLocationRetry();
+      await handleLocationRetry(nextEnabled);
     }
   }
 
@@ -605,7 +603,7 @@ function AppContent() {
     if (navigationRef.isReady()) navigationRef.navigate('SOS');
   }
 
-  async function handleLocationRetry() {
+  async function handleLocationRetry(serviceAreaBypassEnabled = testModeEnabled) {
     setLocationChecking(true);
     try {
       const result = await requireLiveLocation(true);
@@ -618,7 +616,7 @@ function AppContent() {
       }
 
       lastLocationRef.current = { location: result.location, checkedAt: Date.now() };
-      if (sessionRef.current) {
+      if (sessionRef.current && !serviceAreaBypassEnabled) {
         await assignLocationToSession(result.location);
       }
       setLocationGate(null);
