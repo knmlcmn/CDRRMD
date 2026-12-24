@@ -203,8 +203,6 @@ function NavigationTabButton({ name, focused, scale, onPress }: NavigationTabBut
 function UserTabBar({ state, navigation }: BottomTabBarProps) {
   const { width, uiScale: scale, isWebDesktop } = useResponsiveLayout();
 
-  if (state.routes[state.index]?.name === 'Rescue Status') return null;
-
   if (isWebDesktop) {
     return (
       <View style={styles.desktopNavShell}>
@@ -737,7 +735,6 @@ function AppContent() {
             tabBarButton: () => null,
             tabBarItemStyle: { display: 'none' },
             tabBarLabel: () => null,
-            tabBarStyle: { display: 'none' },
           }}
         />
         </Tab.Navigator>

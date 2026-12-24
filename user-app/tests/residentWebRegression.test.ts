@@ -22,6 +22,9 @@ test('resident desktop uses its top navigation and desktop scene spacing', async
   assert.match(app, /styles\.desktopNavShell/);
   assert.match(app, /sceneStyle: isWebDesktop \? styles\.desktopScene : undefined/);
   assert.match(app, /desktopScene: \{ paddingTop: 72 \}/);
+  assert.doesNotMatch(app, /state\.routes\[state\.index\]\?\.name === 'Rescue Status'\) return null/);
+  assert.doesNotMatch(app, /tabBarStyle: \{ display: 'none' \}/);
+  assert.match(app, /state\.routes\.filter\(\(route\) => route\.name !== 'Rescue Status'\)/);
 });
 
 test('resident route updates automatically reveal and clear the route layer', async () => {

@@ -776,9 +776,13 @@ async function getRescueSummary(req, res) {
        SELECT br.dispatch_type, br.assigned_rescuer_id,
               br.responder_acknowledged_at, br.picked_up_at, br.route_to_evacuation_at
        FROM backup_requests br
+       LEFT JOIN users candidate_responder ON candidate_responder.id = br.assigned_rescuer_id
        WHERE br.report_id = r.id AND br.assigned_rescuer_id IS NOT NULL
          AND br.arrived_at IS NULL AND br.declined_at IS NULL
-       ORDER BY CASE WHEN br.dispatch_type = 'cddrmd_backup' THEN 0 ELSE 1 END,
+       ORDER BY (br.route_to_evacuation_at IS NOT NULL OR br.picked_up_at IS NOT NULL) DESC,
+         (br.responder_acknowledged_at IS NOT NULL) DESC,
+         ${liveLocationSql('candidate_responder')} DESC,
+         CASE WHEN br.dispatch_type = 'cddrmd_backup' THEN 0 ELSE 1 END,
          br.assigned_at DESC NULLS LAST, br.id DESC
        LIMIT 1
      ) dispatch ON TRUE

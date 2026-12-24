@@ -69,6 +69,9 @@ test('authenticated resident receives one lightweight owned rescue summary', asy
   assert.match(calls[0].sql, /r\.report_type = 'rescue'/);
   assert.match(calls[0].sql, /r\.report_type,/);
   assert.match(calls[0].sql, /responder\.location_updated_at >= NOW\(\) - INTERVAL '45 seconds'/);
+  assert.match(calls[0].sql, /route_to_evacuation_at IS NOT NULL OR br\.picked_up_at IS NOT NULL/);
+  assert.match(calls[0].sql, /candidate_responder\.location_updated_at >= NOW\(\) - INTERVAL '45 seconds'/);
+  assert.ok(calls[0].sql.indexOf('route_to_evacuation_at IS NOT NULL') < calls[0].sql.indexOf("CASE WHEN br.dispatch_type = 'cddrmd_backup'"));
   assert.doesNotMatch(calls[0].sql, /image_base64/);
 });
 

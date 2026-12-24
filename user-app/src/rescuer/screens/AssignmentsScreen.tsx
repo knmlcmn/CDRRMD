@@ -58,6 +58,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
   const [dismissedAlertId, setDismissedAlertId] = useState<number | null>(null);
   const loadingRef = useRef(false);
   const locationRef = useRef<LiveLocation | null>(null);
+  const requestPostDispatchLocationRef = useRef<(() => Promise<void>) | null>(null);
   const initialLocationFocusedRef = useRef(false);
   const lastFocusedAssignmentRef = useRef('');
   const initialMapLocationRef = useRef<Coordinate | null>(null);
@@ -208,9 +209,11 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       }
     }
 
+    requestPostDispatchLocationRef.current = () => updateLocation(false);
     void startTracking();
     return () => {
       active = false;
+      requestPostDispatchLocationRef.current = null;
       watcher?.remove();
     };
   }, [handleApiError, refresh]);
@@ -439,6 +442,10 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
     setBusy(true);
     try {
       await acknowledgeAssignment(item.backup_request_id);
+      // A stationary browser may not emit another watch event after dispatch.
+      // Request one genuine post-dispatch observation; native keeps its
+      // existing time-based navigation-grade watcher unchanged.
+      if (Platform.OS === 'web') await requestPostDispatchLocationRef.current?.();
       setDismissedAlertId(null);
       await refresh();
     } catch (caught) {
