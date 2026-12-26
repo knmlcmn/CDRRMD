@@ -20,5 +20,6 @@ test('Test Mode bypasses geography only and preserves genuine location acquisiti
   assert.doesNotMatch(appSource, /session\.user\.role !== 'user' \|\| testModeEnabled/);
   assert.match(rescueSource, /latitude:\s*authoritativeLocation\.latitude/);
   assert.match(rescueSource, /longitude:\s*authoritativeLocation\.longitude/);
+  assert.doesNotMatch(rescueSource, /14\.2128|121\.1671/);
   assert.doesNotMatch(reportPresentationSource, /\[TEST MODE\]|Synthetic workflow test/);
 });

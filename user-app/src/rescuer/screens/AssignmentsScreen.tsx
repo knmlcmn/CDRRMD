@@ -44,7 +44,7 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
   const [areas, setAreas] = useState<EvacuationAreaItem[]>([]);
   const [areasLoaded, setAreasLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [location, setLocation] = useState<Coordinate | null>(null);
+  const [location, setLocation] = useState<LiveLocation | null>(null);
   const [route, setRoute] = useState<RouteData>({ routeCoordinates: [], distanceKm: null, etaMinutes: null });
   const [alertRoute, setAlertRoute] = useState<RouteData>({ routeCoordinates: [], distanceKm: null, etaMinutes: null });
   const [recenterRequestId, setRecenterRequestId] = useState(0);
@@ -474,7 +474,11 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       <ErrorMessage message={locationError} />
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       <View style={styles.statusStrip}>
-        <View style={styles.statusItem}><View style={[styles.statusDot, location ? styles.statusOnline : styles.statusWaiting]} /><View><Text style={styles.statusLabel}>LIVE LOCATION</Text><Text style={styles.statusValue}>{location ? 'Connected' : 'Acquiring GPS'}</Text></View></View>
+        <View style={styles.statusItem}><View style={[styles.statusDot, location ? styles.statusOnline : styles.statusWaiting]} /><View><Text style={styles.statusLabel}>LIVE LOCATION</Text><Text style={styles.statusValue}>{location
+          ? Number.isFinite(Number(location.accuracyMeters))
+            ? `Device fix ±${Math.round(Number(location.accuracyMeters))} m`
+            : 'Device fix; accuracy unavailable'
+          : 'Acquiring GPS'}</Text></View></View>
         <View style={styles.statusDivider} />
         <View style={styles.statusItem}><MaterialCommunityIcons name="radio-tower" size={20} color={rescuerColors.blue} /><View><Text style={styles.statusLabel}>ASSIGNMENTS</Text><Text style={styles.statusValue}>{assignments.length} active</Text></View></View>
       </View>

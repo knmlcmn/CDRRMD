@@ -1817,7 +1817,7 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
       if (locationResult.status === 'fulfilled' && locationResult.value.ok) {
         setUserLocation(locationResult.value.location);
       } else {
-        setUserLocation({ latitude: 14.2128, longitude: 121.1671 });
+        setUserLocation(null);
       }
       setLoading(false);
     }
@@ -2298,7 +2298,9 @@ export default function RescueMapScreen({ testModeEnabled = false, floodAlertRes
               <Text style={st.areaName}>Your Current Location</Text>
               <Text style={st.areaAddr}>
                 {userLocation
-                  ? `${userLocation.latitude.toFixed(5)}°N, ${userLocation.longitude.toFixed(5)}°E`
+                  ? `${userLocation.latitude.toFixed(5)}°N, ${userLocation.longitude.toFixed(5)}°E${Number.isFinite(Number(userLocation.accuracyMeters))
+                    ? ` • Device accuracy ±${Math.round(Number(userLocation.accuracyMeters))} m`
+                    : ' • Device accuracy unavailable'}`
                   : 'Verifying current location…'}
               </Text>
             </View>

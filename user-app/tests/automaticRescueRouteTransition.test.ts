@@ -59,6 +59,10 @@ test('arrival tracking uses OS watchers without imposing polling or multi-fix wa
   assert.doesNotMatch(assignments, /webTimer|serverTimer/);
   assert.match(assignments, /requestPostDispatchLocationRef\.current = \(\) => updateLocation\(false, true\)/);
   assert.match(assignments, /preserveMoreAccurateCurrent[\s\S]*currentAccuracy <= ARRIVAL_USABLE_ACCURACY_METERS[\s\S]*incomingAccuracy > ARRIVAL_USABLE_ACCURACY_METERS/);
+  assert.match(assignments, /if \(Platform\.OS === 'web'\) \{[\s\S]*publishLocation\(nextLocation\)/);
+  assert.doesNotMatch(assignments, /watchLiveLocation\([\s\S]*publishLocation\(nextLocation, true\)/);
+  assert.match(assignments, /Native keeps the existing navigation-grade stream[\s\S]*publishLocation\(nextLocation\)/);
+  assert.match(assignments, /Device fix ±/);
   assert.match(assignments, /await acknowledgeAssignment\(item\.backup_request_id\);[\s\S]*if \(Platform\.OS === 'web'\) await requestPostDispatchLocationRef\.current\?\.\(\)/);
   assert.match(assignments, /fresh, usable GPS fix/);
   assert.match(assignments, /One fresh, usable GPS fix inside the bounded pickup zone/);
