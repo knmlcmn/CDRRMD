@@ -154,7 +154,6 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
                   }
                 : item));
             }
-            if (data.rerouted || data.routeTransitioned) void refresh();
           } catch (caught) {
             if (active) handleApiError(caught, 'Unable to update your live responder location.');
           }

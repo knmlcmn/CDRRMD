@@ -4,7 +4,7 @@ const { httpError } = require('../utils/httpError');
 const { isSupportedBarangay } = require('../services/supportedBarangays');
 const {
   evacuationAreaStillHasCapacity,
-  findAvailableEvacuationAreaCandidates,
+  findPreferredOrAvailableEvacuationAreaCandidates,
   revalidateEvacuationAreaCandidates,
 } = require('../services/evacuationRoutingService');
 const { loadHardwareSensorSnapshot } = require('../services/hardwareSensorService');
@@ -508,7 +508,7 @@ async function planEvacuationRoutingForLocation(scope, userId, observation) {
     if (snapshotArea) return [];
   }
 
-  return findAvailableEvacuationAreaCandidates(pool, origin.latitude, origin.longitude, {
+  return findPreferredOrAvailableEvacuationAreaCandidates(pool, origin.latitude, origin.longitude, {
     preferredAreaId: assignment.route_to_evacuation_at || assignment.picked_up_at ? null : assignment.evacuation_area_id,
     requiredSlots,
     excludeReportId: assignment.report_id,

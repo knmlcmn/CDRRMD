@@ -15,7 +15,7 @@ const {
 const FLOOD_ALERT_NEARBY_KM = Number(process.env.FLOOD_ALERT_NEARBY_KM || 2.5);
 const { assignNearestAvailableRescuer } = require('../services/rescuerDispatchService');
 const {
-  findAvailableEvacuationAreaCandidates,
+  findPreferredOrAvailableEvacuationAreaCandidates,
   revalidateEvacuationAreaCandidates,
 } = require('../services/evacuationRoutingService');
 const { syncFloodSensorAlerts } = require('../services/floodSensorAlertService');
@@ -50,21 +50,6 @@ function ensureAdmin(req, res) {
     return false;
   }
   return true;
-}
-
-async function reportBelongsToBarangay(reportId, barangayName) {
-  const targetBarangay = String(barangayName || '').trim();
-  if (!targetBarangay) {
-    return false;
-  }
-
-  const result = await pool.query(
-    `SELECT 1 FROM incident_reports
-     WHERE id = $1 AND LOWER(assigned_barangay) = LOWER($2)
-     LIMIT 1`,
-    [reportId, targetBarangay],
-  );
-  return result.rows.length > 0;
 }
 
 async function createStatusLog(client, reportId, oldStatus, newStatus, changedBy, actionNote, metadata = {}) {
@@ -342,7 +327,7 @@ async function createReport(req, res) {
   // User profile lookup is independent of route/capacity planning. Overlap it
   // with OSRM instead of adding another serial database round trip.
   const plannedEvacuationAreasPromise = normalizedType === 'rescue'
-    ? findAvailableEvacuationAreaCandidates(pool, lat, lon, {
+    ? findPreferredOrAvailableEvacuationAreaCandidates(pool, lat, lon, {
         preferredAreaId: evacuationAreaId,
         requirePreferredArea: false,
         requiredSlots: rescuePartySize,
@@ -1003,13 +988,18 @@ async function updateReportStatus(req, res) {
   const dispatchConfirmed = req.body?.dispatchConfirmed === true;
   const declineReason = String(req.body?.declineReason || '').trim();
   const declineExplanation = String(req.body?.declineExplanation || '').trim();
+  const barangayName = String(req.user?.barangayName || '').trim();
+  if (!barangayName) {
+    return res.status(400).json({ message: 'No barangay assigned to this account.' });
+  }
 
   const currentResult = await pool.query(
-    `SELECT id, status, report_code, report_type, reported_by, latitude, longitude, assigned_barangay, outside_normal_service_area, evacuation_area_id, evacuation_area_name, evacuees_reserved
+    `SELECT id, status, report_code, report_type, reported_by, latitude, longitude, assigned_barangay, outside_normal_service_area, evacuation_area_id, evacuation_area_name, evacuees_reserved,
+            (LOWER(assigned_barangay) = LOWER($2)) AS belongs_to_barangay
      FROM incident_reports
      WHERE id = $1
      LIMIT 1`,
-    [reportId],
+    [reportId, barangayName],
   );
 
   const current = currentResult.rows[0];
@@ -1021,14 +1011,8 @@ async function updateReportStatus(req, res) {
   }
 
   const isBarangayWorkflow = true;
-  const barangayName = String(req.user?.barangayName || '').trim();
   if (isBarangayWorkflow) {
-    if (!barangayName) {
-      return res.status(400).json({ message: 'No barangay assigned to this account.' });
-    }
-
-    const canUpdate = await reportBelongsToBarangay(reportId, barangayName);
-    if (!canUpdate) {
+    if (!current.belongs_to_barangay) {
       return res.status(403).json({ message: 'Access denied for this report.' });
     }
   }
@@ -1088,7 +1072,7 @@ async function updateReportStatus(req, res) {
 
   const plannedDestinationAreas = current.report_type === 'rescue'
     && ['accepted', 'resolved'].includes(nextStatus)
-    ? await findAvailableEvacuationAreaCandidates(
+    ? await findPreferredOrAvailableEvacuationAreaCandidates(
         pool,
         Number(current.latitude),
         Number(current.longitude),

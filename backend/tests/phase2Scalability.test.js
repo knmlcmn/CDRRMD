@@ -7,6 +7,7 @@ const test = require('node:test');
 const backendRoot = path.resolve(__dirname, '..');
 const {
   findAvailableEvacuationAreaCandidates,
+  findPreferredOrAvailableEvacuationAreaCandidates,
   revalidateEvacuationAreaCandidates,
 } = require('../src/services/evacuationRoutingService');
 const cacheResponse = require('../src/middleware/cacheResponse');
@@ -70,6 +71,25 @@ test('a reachable preferred center remains valid when there are no fallback cand
     preferredAreaId: 4, barangayName: 'Palingon', allowOtherBarangays: true,
   });
   assert.deepEqual(candidates.map(({ id }) => id), [4]);
+});
+
+test('preferred-center fast path avoids loading and routing every fallback center', async (context) => {
+  const originalFetch = global.fetch;
+  context.after(() => { global.fetch = originalFetch; });
+  let routedDestinationCount = 0;
+  global.fetch = async (url) => {
+    routedDestinationCount = String(url).split(';').length - 1;
+    return osrmResponse();
+  };
+  const preferred = { id: 4, name: 'Preferred', barangay: 'Palingon', latitude: 14.2, longitude: 121.1, capacity: 20, total_evacuees: 2 };
+  let queries = 0;
+  const client = { async query() { queries += 1; return { rows: [preferred] }; } };
+  const candidates = await findPreferredOrAvailableEvacuationAreaCandidates(client, 14.21, 121.11, {
+    preferredAreaId: 4, barangayName: 'Palingon', allowOtherBarangays: true,
+  });
+  assert.deepEqual(candidates.map(({ id }) => id), [4]);
+  assert.equal(queries, 1);
+  assert.equal(routedDestinationCount, 1);
 });
 
 test('cache middleware coalesces simultaneous misses into one controller load', async () => {

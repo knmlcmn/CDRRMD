@@ -53,6 +53,29 @@ async function findNearestAvailableEvacuationArea(
   return candidates?.[0] || null;
 }
 
+async function findPreferredOrAvailableEvacuationAreaCandidates(
+  client,
+  latitude,
+  longitude,
+  options = {},
+) {
+  const preferredAreaId = Number(options.preferredAreaId);
+  if (Number.isSafeInteger(preferredAreaId) && preferredAreaId > 0) {
+    const preferred = await findAvailableEvacuationAreaCandidates(client, latitude, longitude, {
+      ...options,
+      preferredAreaId,
+      requirePreferredArea: true,
+    });
+    if (preferred.length) return preferred;
+  }
+
+  return findAvailableEvacuationAreaCandidates(client, latitude, longitude, {
+    ...options,
+    preferredAreaId: null,
+    requirePreferredArea: false,
+  });
+}
+
 async function findAvailableEvacuationAreaCandidates(
   client,
   latitude,
@@ -212,6 +235,7 @@ async function evacuationAreaStillHasCapacity(
 module.exports = {
   evacuationAreaStillHasCapacity,
   findAvailableEvacuationAreaCandidates,
+  findPreferredOrAvailableEvacuationAreaCandidates,
   findNearestAvailableEvacuationArea,
   hasValidDestinationCoordinates,
   lockEvacuationCapacity,
