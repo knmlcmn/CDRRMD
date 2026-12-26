@@ -49,9 +49,11 @@ test('arrival tracking uses OS watchers without imposing polling or multi-fix wa
   assert.match(locationAccess, /timeInterval: 5000/);
   assert.match(locationAccess, /distanceInterval: 0/);
   assert.match(locationAccess, /watchPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.BestForNavigation/);
+  assert.match(locationAccess, /requireEmergencyRoutingLocation[\s\S]*getCurrentPositionAsync\([\s\S]*accuracy: Location\.Accuracy\.BestForNavigation/);
   assert.match(locationAccess, /navigator\.geolocation\.watchPosition/);
   assert.match(locationAccess, /enableHighAccuracy: true/);
   assert.match(assignments, /pendingLocation = nextLocation/);
+  assert.match(assignments, /previous\.accuracyMeters !== nextLocation\.accuracyMeters[\s\S]*setLocation\(nextLocation\)/);
   assert.match(assignments, /while \(active && pendingLocation\)/);
   assert.match(assignments, /if \(Platform\.OS === 'web'\) \{[\s\S]*await updateLocation\(true\);[\s\S]*watcher = await watchLiveLocation/);
   assert.match(assignments, /watcher = await watchLiveLocation\([\s\S]*true,[\s\S]*if \(active && !watcher\) await updateLocation\(false\)/);

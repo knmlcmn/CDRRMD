@@ -149,7 +149,7 @@ export async function requireEmergencyRoutingLocation(): Promise<LocationAccessR
     }
     const position = await Promise.race([
       Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
+        accuracy: Location.Accuracy.BestForNavigation,
         mayShowUserSettingsDialog: true,
       }),
       timeoutAfter(LOCATION_TIMEOUT_MS),

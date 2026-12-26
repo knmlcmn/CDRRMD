@@ -116,7 +116,10 @@ export default function AssignmentsScreen({ role, onAuthError }: Props) {
       if (!active) return;
       const previous = locationRef.current;
       locationRef.current = nextLocation;
-      if (!previous || previous.latitude !== nextLocation.latitude || previous.longitude !== nextLocation.longitude) {
+      if (!previous
+        || previous.latitude !== nextLocation.latitude
+        || previous.longitude !== nextLocation.longitude
+        || previous.accuracyMeters !== nextLocation.accuracyMeters) {
         setLocation(nextLocation);
       }
       setLocationError('');
